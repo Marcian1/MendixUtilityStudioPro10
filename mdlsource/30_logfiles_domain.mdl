@@ -1,0 +1,166 @@
+mdl 1;
+
+-- LogFiles: keeps the application log in the app itself, searchable and downloadable per day, for a set number of days.
+-- Reusable: depends on platform modules only (System, Atlas_Core layouts, Data widgets). The capture is Java
+-- (javasource/logfiles/implementation); this file is the data it keeps.
+
+CREATE OR MODIFY MODULE LogFiles;
+
+CREATE OR MODIFY ENUMERATION LogFiles.LogLevel (
+  Trace 'Trace',
+  Debug 'Debug',
+  Info 'Info',
+  Warning 'Warning',
+  Error 'Error',
+  Critical 'Critical'
+);
+
+CREATE OR MODIFY ENUMERATION LogFiles.DayStatus (
+  Live 'Live',
+  Building 'Building',
+  Ready 'Ready',
+  Failed 'Failed'
+);
+
+CREATE OR MODIFY ENUMERATION LogFiles.TimeRange (
+  M15 '15 min',
+  H1 '1 hour',
+  H24 '24 hours',
+  D7 '7 days',
+  D14 '14 days',
+  Custom 'Custom'
+);
+
+CREATE OR MODIFY ENUMERATION LogFiles.LevelDuration (
+  H1 '1 hour',
+  H2 '2 hours',
+  H4 '4 hours'
+);
+
+CREATE OR MODIFY ENUMERATION LogFiles.CaptureState (
+  On 'Capturing',
+  Paused 'Paused',
+  Limited 'Daily limit reached'
+);
+
+/** PostgreSQL only: build a trigram index so searching message text is fast (needs extension pg_trgm; about 100 bytes per line). */
+CREATE OR MODIFY CONSTANT LogFiles.FastTextSearch (
+  Type: Boolean,
+  DefaultValue: true
+);
+
+/** Days of log lines and day files to keep. The nightly cleanup deletes anything older. */
+CREATE OR MODIFY CONSTANT LogFiles.RetentionDays (
+  Type: Integer,
+  DefaultValue: 14
+);
+
+/**
+ * One log line. Written in batches by the capture, read by the search grid.
+ * No associations and no system members on purpose: inserts and deletes stay cheap at millions of rows.
+ */
+CREATE OR MODIFY PERSISTENT ENTITY LogFiles.LogLine (
+  "Timestamp": DateTime,
+  /** 0 Trace, 1 Debug, 2 Info, 3 Warning, 4 Error, 5 Critical. Searching "this level and above" is one comparison. */
+  Severity: Integer DEFAULT 2,
+  "Level": Enumeration(LogFiles.LogLevel),
+  Node: String(200),
+  "Message": String(unlimited),
+  Stack: String(unlimited),
+  /** Host name of the app instance that wrote the line. */
+  Instance: String(100)
+)
+INDEX ("Timestamp");
+
+/** One day of log: the downloadable text file plus the day's counts. Day is the UTC calendar day. */
+CREATE OR MODIFY PERSISTENT ENTITY LogFiles.LogDay EXTENDS System.FileDocument (
+  Day: DateTime NOT LOCALIZED,
+  Status: Enumeration(LogFiles.DayStatus),
+  LineCount: Long DEFAULT 0,
+  ErrorCount: Long DEFAULT 0,
+  WarningCount: Long DEFAULT 0,
+  /** When the current build started; a build older than 30 minutes is taken as lost and redone. */
+  BuildStartedAt: DateTime,
+  /** For a file built during the day: the moment it was built. */
+  FileUntil: DateTime,
+  Note: String(500)
+)
+INDEX (Day);
+
+/** Per instance, per day: what that instance wrote. Each instance only updates its own row, so they never collide. */
+CREATE OR MODIFY PERSISTENT ENTITY LogFiles.LogDayStat (
+  Day: DateTime NOT LOCALIZED,
+  Instance: String(100),
+  Lines: Long DEFAULT 0,
+  Errors: Long DEFAULT 0,
+  Warnings: Long DEFAULT 0,
+  /** Lines lost because the write queue was full (the app never waits for the log). */
+  Dropped: Long DEFAULT 0,
+  UpdatedAt: DateTime
+)
+INDEX (Day);
+
+/** A log node with its own capture level, for example SAML_SSO at Trace. Debug and Trace always have an end time. */
+CREATE OR MODIFY PERSISTENT ENTITY LogFiles.NodeLevel (
+  Node: String(200),
+  "Level": Enumeration(LogFiles.LogLevel),
+  "Until": DateTime,
+  /** Only used while adding: how long Debug or Trace stays on. */
+  Duration: Enumeration(LogFiles.LevelDuration)
+);
+
+/** A log node name the capture has seen, for the node picker. */
+CREATE OR MODIFY PERSISTENT ENTITY LogFiles.SeenNode (
+  Name: String(200)
+)
+INDEX (Name);
+
+/** The single settings object. */
+CREATE OR MODIFY PERSISTENT ENTITY LogFiles.Settings (
+  CaptureEnabled: Boolean DEFAULT true,
+  /** Level for every node without its own NodeLevel. */
+  DefaultLevel: Enumeration(LogFiles.LogLevel),
+  /** Above this many lines in a day (all instances together) only Warning and higher are kept for the rest of that day. */
+  MaxLinesPerDay: Long DEFAULT 2000000,
+  LimitReached: Boolean DEFAULT false,
+  LastCleanupAt: DateTime,
+  LastCleanupLines: Long DEFAULT 0,
+  LastCleanupFiles: Integer DEFAULT 0
+);
+
+/** The search form. Never stored. */
+CREATE OR MODIFY NON-PERSISTENT ENTITY LogFiles.SearchFilter (
+  "Range": Enumeration(LogFiles.TimeRange),
+  "From": DateTime,
+  "To": DateTime,
+  MinLevel: Enumeration(LogFiles.LogLevel),
+  MinSeverity: Integer DEFAULT 2
+);
+
+/** The header numbers. Filled by a Java action, never stored. */
+CREATE OR MODIFY NON-PERSISTENT ENTITY LogFiles.Overview (
+  State: Enumeration(LogFiles.CaptureState),
+  LinesToday: Long DEFAULT 0,
+  ErrorsToday: Long DEFAULT 0,
+  DroppedToday: Long DEFAULT 0,
+  StoredLines: Long DEFAULT 0,
+  LastCleanupAt: DateTime,
+  LastCleanupLines: Long DEFAULT 0,
+  LastCleanupFiles: Integer DEFAULT 0,
+  RetentionDays: Integer DEFAULT 14,
+  /** Everything before this moment goes at the next nightly cleanup. */
+  NextCleanupBefore: DateTime NOT LOCALIZED
+);
+
+CREATE OR MODIFY MODULE ROLE LogFiles.Admin DESCRIPTION 'Searches and downloads the application log and sets log levels';
+
+GRANT READ * ON ENTITY LogFiles.LogLine TO LogFiles.Admin;
+GRANT READ * ON ENTITY LogFiles.LogDay TO LogFiles.Admin;
+GRANT READ * ON ENTITY LogFiles.LogDayStat TO LogFiles.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY LogFiles.NodeLevel TO LogFiles.Admin;
+GRANT READ * ON ENTITY LogFiles.SeenNode TO LogFiles.Admin;
+REVOKE ALL ON ENTITY LogFiles.Settings FROM LogFiles.Admin;
+-- CREATE is needed: DS_Settings creates the single object for the first user who opens the page (security Prototype or Production).
+GRANT CREATE, READ *, WRITE (CaptureEnabled, DefaultLevel, MaxLinesPerDay) ON ENTITY LogFiles.Settings TO LogFiles.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY LogFiles.SearchFilter TO LogFiles.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY LogFiles.Overview TO LogFiles.Admin;

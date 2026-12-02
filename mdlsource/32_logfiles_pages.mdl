@@ -1,0 +1,308 @@
+mdl 1;
+
+-- LogFiles pages. Styling: themesource/logfiles/web/main.scss (lf-* classes). Mockup: LogFiles/mockup/index.html.
+
+DROP NANOFLOW IF EXISTS LogFiles.NAN_NodeLevel_Pick;
+/** One log line in full. No fixed height: the pop-up body is the only scroll. */
+CREATE OR MODIFY PAGE LogFiles.LogLine_Detail (
+  Params: ($LogLine: LogFiles.LogLine),
+  Title: 'Log line',
+  Layout: Atlas_Core.PopupLayout,
+  PopupWidth: 860
+) {
+  layoutgrid lgD { row { column (DesktopWidth: 12) {
+    dataview dvLine (DataSource: $LogLine, FormOrientation: Vertical) {
+      container ctnFacts (Class: 'lf-detail-facts') {
+        container ctnF1 {
+          dynamictext lF1 (Content: 'Time', Class: 'lf-label')
+          dynamictext vF1 (Content: '{1}', ContentParams: ({1} = formatDateTime($currentObject/Timestamp, 'yyyy-MM-dd HH:mm:ss.SSS')), Class: 'lf-value lf-mono')
+        }
+        container ctnF2 {
+          dynamictext lF2 (Content: 'Level', Class: 'lf-label')
+          dynamictext vF2 (Content: '{1}', ContentParams: ({1} = Level), Class: 'lf-value lf-level',
+            DynamicClasses: if $currentObject/Severity >= 4 then 'lf-level--error' else if $currentObject/Severity = 3 then 'lf-level--warning' else if $currentObject/Severity = 2 then 'lf-level--info' else 'lf-level--debug')
+        }
+        container ctnF3 {
+          dynamictext lF3 (Content: 'Node', Class: 'lf-label')
+          dynamictext vF3 (Content: '{1}', ContentParams: ({1} = Node), Class: 'lf-value lf-mono')
+        }
+        container ctnF4 {
+          dynamictext lF4 (Content: 'Instance', Class: 'lf-label')
+          dynamictext vF4 (Content: '{1}', ContentParams: ({1} = Instance), Class: 'lf-value lf-mono')
+        }
+      }
+      dynamictext lMsg (Content: 'Message', Class: 'lf-label')
+      dynamictext vMsg (Content: '{1}', ContentParams: ({1} = Message), Class: 'lf-pre')
+      container ctnStack (Visible: $currentObject/Stack != empty and $currentObject/Stack != '') {
+        dynamictext lStack (Content: 'Stack trace', Class: 'lf-label')
+        dynamictext vStack (Content: '{1}', ContentParams: ({1} = Stack), Class: 'lf-pre lf-pre--stack')
+      }
+      container ctnFoot (Class: 'lf-foot') {
+        actionbutton btnClose (Caption: 'Close', Action: CLOSE PAGE, ButtonStyle: Primary)
+      }
+    }
+  } } }
+};
+
+/** A suggested node name, clicked in the add pop-up. */
+CREATE NANOFLOW LogFiles.NAN_NodeLevel_Pick ($NodeLevel: LogFiles.NodeLevel, $SeenNode: LogFiles.SeenNode)
+BEGIN
+  CHANGE $NodeLevel (Node = $SeenNode/Name);
+END;
+
+/** Adds a capture level for one node. Any node name can be typed, also one that has not logged yet. */
+CREATE OR MODIFY PAGE LogFiles.NodeLevel_New (
+  Params: ($NodeLevel: LogFiles.NodeLevel),
+  Title: 'Log level for a node',
+  Layout: Atlas_Core.PopupLayout,
+  PopupWidth: 560
+) {
+  layoutgrid lgN { row { column (DesktopWidth: 12) {
+    dataview dvNode (DataSource: $NodeLevel, FormOrientation: Vertical) {
+      textbox tbNode (Label: 'Node', Attribute: Node, SubmitBehaviour: WhileEditing, SubmitOnInputDelay: 300)
+      dynamictext hNode (Content: 'Type any node name, for example UserCommons, also one that has not logged yet. Nodes this app has used:', Class: 'lf-hint')
+      listview lvSeen (DataSource: DATABASE LogFiles.SeenNode WHERE [contains(Name, $currentObject/Node)] SORT BY Name ASC, PageSize: 30, Class: 'lf-chips') {
+        container ctnChip (Class: 'lf-chip', OnClick: CALL NANOFLOW LogFiles.NAN_NodeLevel_Pick(NodeLevel = $NodeLevel, SeenNode = $currentObject)) {
+          dynamictext txtChip (Content: '{1}', ContentParams: ({1} = Name))
+        }
+      }
+      combobox ddLevel (Label: 'Level', Attribute: Level)
+      combobox ddDuration (Label: 'For', Attribute: Duration,
+        Visible: $currentObject/Level = LogFiles.LogLevel.Trace or $currentObject/Level = LogFiles.LogLevel.Debug)
+      dynamictext hLevel (Content: 'Debug and Trace switch back automatically after this time, so they are never left on by accident.', Class: 'lf-hint')
+      container ctnFoot (Class: 'lf-foot') {
+        actionbutton btnCancel (Caption: 'Cancel', Action: CANCEL CHANGES)
+        actionbutton btnSave (Caption: 'Save', Action: CALL MICROFLOW LogFiles.ACT_NodeLevel_Save(NodeLevel = $currentObject), ButtonStyle: Primary)
+      }
+    }
+  } } }
+};
+
+DROP MICROFLOW IF EXISTS LogFiles.ACT_NodeLevel_New;
+CREATE MICROFLOW LogFiles.ACT_NodeLevel_New ()
+BEGIN
+  $NodeLevel = CREATE LogFiles.NodeLevel ("Level" = LogFiles.LogLevel.Debug, Duration = LogFiles.LevelDuration.H2);
+  SHOW PAGE LogFiles.NodeLevel_New (NodeLevel = $NodeLevel);
+END;
+
+/** The logs: search, day files and settings. */
+CREATE OR MODIFY PAGE LogFiles.Logs (
+  Title: 'Logs',
+  Layout: Atlas_Core.Atlas_Default,
+  Url: 'logs'
+) {
+  layoutgrid lgMain { row { column (DesktopWidth: 12) {
+    container ctnPage (Class: 'lf-page') {
+      dataview dvOverview (DataSource: MICROFLOW LogFiles.DS_Overview) {
+        container ctnHead (Class: 'lf-head') {
+          container ctnTitle {
+            dynamictext txtTitle (Content: 'Logs', RenderMode: H1, Class: 'lf-title')
+            dynamictext txtSub (Content: 'Application log of all instances, searchable and downloadable per day for {1} days.', ContentParams: ({1} = RetentionDays), Class: 'lf-sub')
+          }
+          dataview dvState (DataSource: MICROFLOW LogFiles.DS_Settings, Class: 'lf-state') {
+            dynamictext txtState (Content: '{1}',
+              ContentParams: ({1} = if not($currentObject/CaptureEnabled) then 'Paused' else if $currentObject/LimitReached then 'Daily limit reached' else 'Capturing'),
+              Class: 'lf-status',
+              DynamicClasses: if not($currentObject/CaptureEnabled) then '' else if $currentObject/LimitReached then 'lf-status--limited' else 'lf-status--on')
+          }
+        }
+        container ctnStats (Class: 'lf-stats') {
+          container ctnS1 (Class: 'lf-stat') {
+            dynamictext lS1 (Content: 'Lines today', Class: 'lf-stat-label')
+            dynamictext vS1 (Content: '{1}', ContentParams: ({1} = toString($currentObject/LinesToday)), Class: 'lf-stat-value')
+          }
+          container ctnS2 (Class: 'lf-stat') {
+            dynamictext lS2 (Content: 'Errors today', Class: 'lf-stat-label')
+            dynamictext vS2 (Content: '{1}', ContentParams: ({1} = toString($currentObject/ErrorsToday)), Class: 'lf-stat-value lf-stat-value--bad')
+          }
+          container ctnS3 (Class: 'lf-stat') {
+            dynamictext lS3 (Content: 'Stored', Class: 'lf-stat-label')
+            dynamictext vS3 (Content: '{1} lines', ContentParams: ({1} = toString($currentObject/StoredLines)), Class: 'lf-stat-value')
+          }
+          container ctnS4 (Class: 'lf-stat') {
+            dynamictext lS4 (Content: 'Lost today (queue full)', Class: 'lf-stat-label')
+            dynamictext vS4 (Content: '{1}', ContentParams: ({1} = toString($currentObject/DroppedToday)), Class: 'lf-stat-value')
+          }
+        }
+      }
+      tabcontainer tabsLogs (Class: 'lf-tabs') {
+        tabpage tpSearch (Caption: 'Search') {
+          dataview dvFilter (DataSource: MICROFLOW LogFiles.DS_SearchFilter, FormOrientation: Vertical) {
+            container ctnFilter (Class: 'lf-filter') {
+              radiobuttons rbRange (Label: 'Time', Attribute: Range, Class: 'lf-segmented',
+                OnChange: CALL NANOFLOW LogFiles.NAN_SearchFilter_Apply(Filter = $currentObject))
+              datepicker dpFrom (Label: 'From', Attribute: From, DateFormat: Custom, CustomDateFormat: 'yyyy-MM-dd HH:mm',
+                OnChange: CALL NANOFLOW LogFiles.NAN_SearchFilter_Custom(Filter = $currentObject))
+              datepicker dpTo (Label: 'To', Attribute: To, DateFormat: Custom, CustomDateFormat: 'yyyy-MM-dd HH:mm',
+                OnChange: CALL NANOFLOW LogFiles.NAN_SearchFilter_Custom(Filter = $currentObject))
+              radiobuttons rbLevel (Label: 'Level and above', Attribute: MinLevel, Class: 'lf-segmented',
+                OnChange: CALL NANOFLOW LogFiles.NAN_SearchFilter_Apply(Filter = $currentObject))
+              actionbutton btnRefresh (Caption: 'Refresh', Action: CALL NANOFLOW LogFiles.NAN_SearchFilter_Apply(Filter = $currentObject), Class: 'lf-refresh')
+            }
+            pluggablewidget 'com.mendix.widget.web.datagrid.Datagrid' gridLines (
+              Class: 'lf-grid lf-grid--lines',
+              datasource: DATABASE LogFiles.LogLine WHERE [Timestamp >= $currentObject/From][Timestamp <= $currentObject/To][Severity >= $currentObject/MinSeverity] SORT BY Timestamp DESC,
+              pageSize: 50,
+              pagination: loadMore,
+              loadMoreButtonCaption: 'Load more',
+              columnsHidable: false,
+              columnsDraggable: false,
+              columnsFilterable: true,
+              rowClass: if $currentObject/Severity >= 4 then 'lf-row lf-row--error' else if $currentObject/Severity = 3 then 'lf-row lf-row--warning' else 'lf-row',
+              onClick: SHOW PAGE LogFiles.LogLine_Detail(LogLine = $currentObject)
+            ) {
+              column colTime (header: 'Time', attribute: Timestamp, showContentAs: customContent, sortable: false, width: autoFit) {
+                content {
+                  dynamictext txtTime (Content: '{1}', ContentParams: ({1} = formatDateTime($currentObject/Timestamp, 'MM-dd HH:mm:ss.SSS')), Class: 'lf-time')
+                }
+              }
+              column colLevel (header: 'Level', attribute: Level, showContentAs: customContent, sortable: false, width: autoFit) {
+                content {
+                  dynamictext txtLevel (Content: '{1}', ContentParams: ({1} = Level), Class: 'lf-level',
+                    DynamicClasses: if $currentObject/Severity >= 4 then 'lf-level--error' else if $currentObject/Severity = 3 then 'lf-level--warning' else if $currentObject/Severity = 2 then 'lf-level--info' else 'lf-level--debug')
+                }
+              }
+              column colNode (header: 'Node', attribute: Node, showContentAs: customContent, sortable: false, width: manual, size: 1) {
+                content {
+                  dynamictext txtNode (Content: '{1}', ContentParams: ({1} = Node), Class: 'lf-node')
+                }
+                filter { textfilter tfNode (Attribute: Node, placeholder: 'Node') }
+              }
+              column colMsg (header: 'Message', attribute: Message, showContentAs: customContent, sortable: false, width: manual, size: 4) {
+                content {
+                  dynamictext txtMsg (Content: '{1}', ContentParams: ({1} = Message), Class: 'lf-msg')
+                }
+                filter { textfilter tfMsg (Attribute: Message, placeholder: 'Search in message') }
+              }
+            }
+          }
+        }
+        tabpage tpDays (Caption: 'Day files') {
+          dynamictext txtDaysHint (Content: 'One text file per day (UTC), all instances merged by time. A day''s file is written a few minutes after midnight; today''s can be built any time.', Class: 'lf-hint lf-intro')
+          pluggablewidget 'com.mendix.widget.web.datagrid.Datagrid' gridDays (
+            Class: 'lf-grid lf-days',
+            datasource: DATABASE LogFiles.LogDay SORT BY Day DESC,
+            pageSize: 31,
+            showPagingButtons: auto,
+            columnsHidable: false,
+            columnsDraggable: false,
+            columnsFilterable: true
+          ) {
+            column colDay (header: 'Day', attribute: Day, showContentAs: customContent, sortable: false, width: manual, size: 2) {
+              content {
+                dynamictext txtDay (Content: '{1}', ContentParams: ({1} = formatDateTime($currentObject/Day, 'EEE d MMM yyyy')), Class: 'lf-day')
+                dynamictext txtLive (Content: 'Live', Class: 'lf-day-live', Visible: $currentObject/Status = LogFiles.DayStatus.Live)
+              }
+            }
+            column colLines (header: 'Lines', attribute: LineCount, showContentAs: customContent, alignment: right, sortable: false) {
+              content { dynamictext txtLines (Content: '{1}', ContentParams: ({1} = toString($currentObject/LineCount))) }
+            }
+            column colErrors (header: 'Errors', attribute: ErrorCount, showContentAs: customContent, alignment: right, sortable: false) {
+              content { dynamictext txtErrors (Content: '{1}', ContentParams: ({1} = toString($currentObject/ErrorCount))) }
+            }
+            column colWarnings (header: 'Warnings', attribute: WarningCount, showContentAs: customContent, alignment: right, sortable: false) {
+              content { dynamictext txtWarnings (Content: '{1}', ContentParams: ({1} = toString($currentObject/WarningCount))) }
+            }
+            column colSize (header: 'File', attribute: Size, showContentAs: customContent, alignment: right, sortable: false) {
+              content {
+                dynamictext txtSize (Content: '{1} MB', ContentParams: ({1} = toString(round($currentObject/Size div 104857.6) div 10)), Visible: $currentObject/HasContents)
+                dynamictext txtUntil (Content: 'until {1}', ContentParams: ({1} = formatDateTime($currentObject/FileUntil, 'HH:mm')), Class: 'lf-muted lf-until',
+                  Visible: $currentObject/HasContents and $currentObject/Status = LogFiles.DayStatus.Live)
+                dynamictext txtNoFile (Content: '–', Class: 'lf-muted', Visible: not($currentObject/HasContents))
+              }
+            }
+            column colActions (header: ' ', attribute: Status, showContentAs: customContent, alignment: right, sortable: false, width: autoFit) {
+              content {
+                actionbutton btnDownload (Caption: 'Download', Action: CALL MICROFLOW LogFiles.ACT_LogDay_Download(LogDay = $currentObject),
+                  Visible: $currentObject/HasContents and $currentObject/Status != LogFiles.DayStatus.Building)
+                actionbutton btnBuild (Caption: 'Build file', Action: CALL MICROFLOW LogFiles.ACT_LogDay_Build(LogDay = $currentObject),
+                  Visible: $currentObject/Status = LogFiles.DayStatus.Live or $currentObject/Status = LogFiles.DayStatus.Failed)
+                dynamictext txtBuilding (Content: 'Building…', Class: 'lf-muted', Visible: $currentObject/Status = LogFiles.DayStatus.Building)
+              }
+            }
+          }
+        }
+        tabpage tpSettings (Caption: 'Settings') {
+          layoutgrid lgSettings (Class: 'lf-equal') {
+            row (Class: 'lf-equal') {
+              column (DesktopWidth: 6, TabletWidth: 6, PhoneWidth: 12) {
+                dataview dvSettings (DataSource: MICROFLOW LogFiles.DS_Settings, FormOrientation: Vertical) {
+                  container ctnCapture (Class: 'lf-card') {
+                    dynamictext hCapture (Content: 'Capture', RenderMode: H3, Class: 'lf-card-title')
+                    checkbox cbCapture (Label: 'Capture logs', Attribute: CaptureEnabled)
+                    combobox ddDefault (Label: 'Level for all other nodes', Attribute: DefaultLevel)
+                    textbox txtMax (Label: 'Maximum lines per day', Attribute: MaxLinesPerDay, GroupDigits: true)
+                    dynamictext hMax (Content: 'All instances together. Above it, only Warning and higher are kept for the rest of the day. 0 means no limit.', Class: 'lf-hint')
+                    actionbutton btnSave (Caption: 'Save', Action: CALL MICROFLOW LogFiles.ACT_Settings_Save(Settings = $currentObject), ButtonStyle: Primary)
+                  }
+                }
+              }
+              column (DesktopWidth: 6, TabletWidth: 6, PhoneWidth: 12) {
+                dataview dvRetention (DataSource: MICROFLOW LogFiles.DS_Overview) {
+                  container ctnRetention (Class: 'lf-card') {
+                    dynamictext hRetention (Content: 'Retention', RenderMode: H3, Class: 'lf-card-title')
+                    container ctnDays (Class: 'lf-retention') {
+                      dynamictext txtDays (Content: '{1}', ContentParams: ({1} = RetentionDays), Class: 'lf-retention-days')
+                      dynamictext txtDaysText (Content: 'Log lines and day files are kept this long. Anything older is deleted every night at 01:00 UTC.', Class: 'lf-retention-text')
+                    }
+                    container ctnFacts (Class: 'lf-facts') {
+                      dynamictext lLast (Content: 'Last cleanup', Class: 'lf-fact-label')
+                      dynamictext vLast (Content: '{1} · {2} lines, {3} day files deleted',
+                        ContentParams: ({1} = formatDateTime($currentObject/LastCleanupAt, 'yyyy-MM-dd HH:mm'), {2} = toString($currentObject/LastCleanupLines), {3} = LastCleanupFiles),
+                        Class: 'lf-fact-value', Visible: $currentObject/LastCleanupAt != empty)
+                      dynamictext vLastNever (Content: 'not run yet', Class: 'lf-fact-value', Visible: $currentObject/LastCleanupAt = empty)
+                      dynamictext lNext (Content: 'Next cleanup removes', Class: 'lf-fact-label')
+                      dynamictext vNext (Content: 'everything before {1}', ContentParams: ({1} = formatDateTime($currentObject/NextCleanupBefore, 'EEE d MMM yyyy')), Class: 'lf-fact-value')
+                    }
+                    actionbutton btnCleanup (Caption: 'Clean up now',
+                      Action: CALL MICROFLOW LogFiles.ACT_Cleanup_RunNow with (Confirmation: 'Delete all log lines and day files older than the retention? This cannot be undone.', ProceedCaption: 'Clean up', ProgressBar: Blocking, ProgressMessage: 'Cleaning up…'))
+                  }
+                }
+              }
+            }
+          }
+          container ctnLevels (Class: 'lf-card') {
+            dynamictext hLevels (Content: 'Log levels per node', RenderMode: H3, Class: 'lf-card-title')
+            dynamictext hLevelsHint (Content: 'A node listed here is captured at its own level; every other node at the level above. Debug and Trace switch back at Until. This does not change what the platform log receives.', Class: 'lf-hint lf-intro')
+            pluggablewidget 'com.mendix.widget.web.datagrid.Datagrid' gridLevels (
+              Class: 'lf-grid lf-levels',
+              datasource: DATABASE LogFiles.NodeLevel SORT BY Node ASC,
+              pageSize: 50,
+              showPagingButtons: auto,
+              columnsHidable: false,
+              columnsDraggable: false,
+              columnsFilterable: true,
+              showEmptyPlaceholder: 'custom'
+            ) {
+              column colLvNode (header: 'Node', attribute: Node, showContentAs: customContent, sortable: false, width: manual, size: 2) {
+                content { dynamictext txtLvNode (Content: '{1}', ContentParams: ({1} = Node), Class: 'lf-mono') }
+              }
+              column colLvLevel (header: 'Level', attribute: Level, sortable: false)
+              column colLvUntil (header: 'Until', attribute: Until, showContentAs: customContent, sortable: false) {
+                content {
+                  dynamictext txtLvUntil (Content: '{1}', ContentParams: ({1} = formatDateTime($currentObject/Until, 'yyyy-MM-dd HH:mm')), Visible: $currentObject/Until != empty)
+                  dynamictext txtLvStays (Content: 'stays', Class: 'lf-muted', Visible: $currentObject/Until = empty)
+                }
+              }
+              column colLvDel (header: ' ', attribute: Node, showContentAs: customContent, alignment: right, sortable: false, width: autoFit) {
+                content {
+                  actionbutton btnLvDel (Caption: 'Remove', Action: CALL MICROFLOW LogFiles.ACT_NodeLevel_Delete(NodeLevel = $currentObject), Class: 'lf-remove')
+                }
+              }
+              emptyplaceholder {
+                dynamictext txtLvEmpty (Content: 'No node has its own level: every node is captured at the level above.', Class: 'lf-muted')
+              }
+            }
+            actionbutton btnAddLevel (Caption: 'Add node level', Action: CALL MICROFLOW LogFiles.ACT_NodeLevel_New, ButtonStyle: Primary, Class: 'lf-add')
+          }
+        }
+      }
+    }
+  } } }
+};
+
+GRANT VIEW ON PAGE LogFiles.Logs TO LogFiles.Admin;
+GRANT VIEW ON PAGE LogFiles.LogLine_Detail TO LogFiles.Admin;
+GRANT VIEW ON PAGE LogFiles.NodeLevel_New TO LogFiles.Admin;
+GRANT EXECUTE ON MICROFLOW LogFiles.ACT_NodeLevel_New TO LogFiles.Admin;
+GRANT EXECUTE ON NANOFLOW LogFiles.NAN_NodeLevel_Pick TO LogFiles.Admin;

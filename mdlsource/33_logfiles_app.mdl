@@ -1,0 +1,26 @@
+mdl 1;
+
+-- App glue for LogFiles in THIS project (not part of the reusable module): start it on every instance,
+-- give administrators the module role, and add the menu item.
+
+/** The app's after-startup: every module that must start on each instance. */
+CREATE OR MODIFY MICROFLOW MyFirstModule.ASU_App ()
+RETURNS Boolean AS $Ok
+BEGIN
+  $FlowScopeStarted = CALL MICROFLOW FlowScope.ASU_FlowScope();
+  $LogFilesStarted = CALL MICROFLOW LogFiles.ASU_LogFiles();
+  RETURN true;
+END;
+
+ALTER SETTINGS RUNTIME (AfterStartupMicroflow: 'MyFirstModule.ASU_App');
+
+ALTER USER ROLE Administrator ADD MODULE ROLES (LogFiles.Admin);
+
+CREATE OR MODIFY NAVIGATION Responsive
+  HOME PAGE MyFirstModule.Home_Web
+{
+  MENU ITEM 'Home' ( OnClick: SHOW PAGE MyFirstModule.Home_Web )
+  MENU ITEM 'Microflow profiler' ( OnClick: SHOW PAGE FlowScope.Executions )
+  MENU ITEM 'Resource monitor' ( OnClick: SHOW PAGE ResourceMonitor.Dashboard )
+  MENU ITEM 'Logs' ( OnClick: SHOW PAGE LogFiles.Logs )
+};

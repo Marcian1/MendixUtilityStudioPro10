@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LogFiles – mockup (Mendix 10.24)</title>
+<!--
+  LogFiles mockup. Three files, three roles:
+    atlas-shim.css  = what Atlas Core + Data widgets already style in a real app. Mock only, NOT copied to Mendix.
+    main.scss/.css  = the module stylesheet. Copied as-is to themesource/logfiles/web/main.scss.
+    mock.js         = fake data and clicks. In Mendix this is widgets, nanoflows and microflows (see README.md).
+  The markup uses the DOM and class names Mendix 10.24 renders (tab container, radio buttons, Data grid 2 v3,
+  Switch, pop-up), so main.scss styles the mock and the real page the same way.
+  Every block below carries a MX: comment naming the Mendix widget that produces it.
+-->
+<link rel="stylesheet" href="atlas-shim.css">
+<link rel="stylesheet" href="main.css">
+</head>
+<body>
+
+<div class="mock-topbar"><span class="mock-logo"></span>Your app</div>
+
+<main class="mock-content">
+<!-- MX: page LogFiles.Logs (layout: the app's main layout). Container class lf-page -->
+<div class="lf-page">
+
+  <!-- MX: container lf-head. Title/sub = Text widgets. Status = Text with dynamic class (Settings/CaptureState) -->
+  <header class="lf-head">
+    <div>
+      <h1 class="lf-title">Logs</h1>
+      <p class="lf-sub">Application log of all instances. Searchable and downloadable for 14 days.</p>
+    </div>
+    <span id="captureStatus" class="lf-status lf-status--on">Capturing</span>
+  </header>
+
+  <!-- MX: data view on LogFiles.Settings (DS_Settings). Four Text widgets, values kept up to date by the writer -->
+  <div class="lf-stats">
+    <div class="lf-stat"><span class="lf-stat-label">Lines today</span><span class="lf-stat-value" id="statToday">–</span></div>
+    <div class="lf-stat"><span class="lf-stat-label">Errors today</span><span class="lf-stat-value lf-stat-value--bad" id="statErrors">–</span></div>
+    <div class="lf-stat"><span class="lf-stat-label">Stored, 14 days</span><span class="lf-stat-value" id="statStored">–</span></div>
+    <div class="lf-stat"><span class="lf-stat-label">Last cleanup</span><span class="lf-stat-value" id="statCleanup">–</span></div>
+  </div>
+
+  <!-- MX: Tab container, class lf-tabs -->
+  <div class="mx-tabcontainer lf-tabs">
+    <ul class="mx-tabcontainer-tabs nav nav-tabs" role="tablist">
+      <li class="active"><a href="#" data-tab="search" role="tab">Search</a></li>
+      <li><a href="#" data-tab="days" role="tab">Day files</a></li>
+      <li><a href="#" data-tab="settings" role="tab">Settings</a></li>
+    </ul>
+
+    <div class="mx-tabcontainer-content tab-content">
+
+      <!-- ============================== SEARCH ============================== -->
+      <div class="mx-tabcontainer-pane tab-pane active" id="tab-search" role="tabpanel">
+
+        <!-- MX: data view on non-persistent LogFiles.SearchFilter (DS_SearchFilter), class lf-filter, vertical form -->
+        <div class="lf-filter">
+          <div class="form-group lf-field">
+            <label class="control-label">Time</label>
+            <!-- MX: Radio buttons on SearchFilter/Range (enum), horizontal, class lf-segmented. On change: NAN_SearchFilter_ApplyRange -->
+            <div class="mx-radiobuttons inline lf-segmented" id="range">
+              <div class="radio"><input type="radio" name="range" id="r15m" value="15m"><label for="r15m">15 min</label></div>
+              <div class="radio"><input type="radio" name="range" id="r1h" value="1h" checked><label for="r1h">1 hour</label></div>
+              <div class="radio"><input type="radio" name="range" id="r24h" value="24h"><label for="r24h">24 hours</label></div>
+              <div class="radio"><input type="radio" name="range" id="r7d" value="7d"><label for="r7d">7 days</label></div>
+              <div class="radio"><input type="radio" name="range" id="r14d" value="14d"><label for="r14d">14 days</label></div>
+            </div>
+          </div>
+          <!-- MX: two Date pickers (date + time) on SearchFilter/From and /To. On change: set Range = Custom -->
+          <div class="form-group lf-field">
+            <label class="control-label" for="from">From</label>
+            <input class="form-control" type="datetime-local" id="from" step="1">
+          </div>
+          <div class="form-group lf-field">
+            <label class="control-label" for="to">To</label>
+            <input class="form-control" type="datetime-local" id="to" step="1">
+          </div>
+          <div class="form-group lf-field">
+            <label class="control-label">Level and above</label>
+            <!-- MX: Radio buttons on SearchFilter/MinLevel (enum), horizontal, class lf-segmented -->
+            <div class="mx-radiobuttons inline lf-segmented" id="minLevel">
+              <div class="radio"><input type="radio" name="lvl" id="lTrace" value="0"><label for="lTrace">Trace</label></div>
+              <div class="radio"><input type="radio" name="lvl" id="lDebug" value="1"><label for="lDebug">Debug</label></div>
+              <div class="radio"><input type="radio" name="lvl" id="lInfo" value="2" checked><label for="lInfo">Info</label></div>
+              <div class="radio"><input type="radio" name="lvl" id="lWarn" value="3"><label for="lWarn">Warning</label></div>
+              <div class="radio"><input type="radio" name="lvl" id="lErr" value="4"><label for="lErr">Error</label></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MX: Data grid 2 (Data widgets 3.0) on LogFiles.LogLine, source Database,
+                 XPath [Timestamp >= $SearchFilter/From][Timestamp <= $SearchFilter/To][Severity >= $SearchFilter/MinSeverity],
+                 sort Timestamp desc, paging "Load more" (no total count), page size 50, row class by Level, on click: pop-up LogLine_Detail -->
+        <div class="widget-datagrid lf-grid" id="grid">
+          <!-- MX: the grid's own filters placeholder: two Text filters linked to Message and Node (contains) -->
+          <div class="widget-datagrid-header header-filters lf-gridfilters">
+            <div class="filter-container lf-gridfilter lf-gridfilter--wide">
+              <input class="form-control" id="qMessage" type="search" placeholder="Search in message, e.g. NotOnOrAfter or j.doe" autocomplete="off">
+            </div>
+            <div class="filter-container lf-gridfilter">
+              <input class="form-control" id="qNode" type="search" placeholder="Node, e.g. SAML_SSO" list="nodeList" autocomplete="off">
+            </div>
+          </div>
+          <div class="widget-datagrid-content">
+            <div class="table" role="grid">
+              <div class="table-content lf-cols" role="rowgroup" id="gridBody">
+                <div class="tr" role="row">
+                  <div class="th" role="columnheader"><div class="column-container"><div class="column-header">Time</div></div></div>
+                  <div class="th" role="columnheader"><div class="column-container"><div class="column-header">Level</div></div></div>
+                  <div class="th" role="columnheader"><div class="column-container"><div class="column-header">Node</div></div></div>
+                  <div class="th" role="columnheader"><div class="column-container"><div class="column-header">Message</div></div></div>
+                </div>
+                <!-- rows rendered by mock.js -->
+              </div>
+            </div>
+          </div>
+          <div class="widget-datagrid-footer table-footer lf-gridfooter">
+            <span class="paging-status lf-hint" id="pagingStatus"></span>
+            <button class="btn btn-primary widget-datagrid-load-more" id="loadMore" type="button">Load more</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================== DAY FILES ============================== -->
+      <div class="mx-tabcontainer-pane tab-pane" id="tab-days" role="tabpanel">
+        <p class="lf-hint lf-intro">One text file per day, all instances merged by time. Written every night at 00:15 for the day before, removed after 14 days.</p>
+        <!-- MX: Data grid 2 on LogFiles.LogDay (generalization System.FileDocument), sort Day desc, no paging (max 15 rows).
+                 Today's row comes from the same entity (Status = Live); "Build file" calls ACT_LogDay_BuildNow. -->
+        <div class="widget-datagrid lf-grid lf-days">
+          <div class="widget-datagrid-content">
+            <div class="table" role="grid">
+              <div class="table-content lf-daycols" role="rowgroup" id="daysBody">
+                <div class="tr" role="row">
+                  <div class="th"><div class="column-header">Day</div></div>
+                  <div class="th lf-num"><div class="column-header">Lines</div></div>
+                  <div class="th lf-num"><div class="column-header">Errors</div></div>
+                  <div class="th lf-num"><div class="column-header">Warnings</div></div>
+                  <div class="th lf-num"><div class="column-header">Size</div></div>
+                  <div class="th"><div class="column-header"></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================== SETTINGS ============================== -->
+      <div class="mx-tabcontainer-pane tab-pane" id="tab-settings" role="tabpanel">
+        <!-- MX: data view on LogFiles.Settings (one object), Layout grid with two columns -->
+        <div class="row lf-equal">
+          <div class="col-lg-6 col-md-6 col-sm-12">
+            <div class="lf-card">
+              <h3 class="lf-card-title">Capture</h3>
+              <!-- MX: Switch widget on Settings/CaptureEnabled -->
+              <div class="form-group">
+                <label class="control-label">Capture logs</label>
+                <div class="widget-switch" id="captureSwitch">
+                  <div class="widget-switch-btn-wrapper widget-switch-btn-wrapper-default checked" role="switch" aria-checked="true" tabindex="0">
+                    <div class="widget-switch-btn right"></div>
+                  </div>
+                </div>
+              </div>
+              <!-- MX: Text box on Settings/MaxLinesPerDay -->
+              <div class="form-group">
+                <label class="control-label" for="maxLines">Maximum lines per day</label>
+                <input class="form-control" id="maxLines" type="text" value="5,000,000">
+                <p class="lf-hint">Above this, only Warning and higher are kept for the rest of the day.</p>
+              </div>
+              <button class="btn btn-primary" type="button" id="saveCapture">Save</button>
+              <span class="lf-saved" id="savedNote">Saved, active on all instances within 30 s</span>
+            </div>
+          </div>
+          <div class="col-lg-6 col-md-6 col-sm-12">
+            <div class="lf-card">
+              <h3 class="lf-card-title">Retention</h3>
+              <div class="lf-retention">
+                <span class="lf-retention-days">14</span>
+                <span class="lf-retention-text">Log lines and day files are kept this long. Anything older is deleted every night at 01:00.</span>
+              </div>
+              <dl class="lf-facts">
+                <dt>Last cleanup</dt><dd id="cleanupLast">–</dd>
+                <dt>Next cleanup removes</dt><dd id="cleanupNext">–</dd>
+              </dl>
+              <!-- MX: Action button "Clean up now" -> ACT_Cleanup_RunNow (confirmation, then runs SUB_Cleanup) -->
+              <button class="btn btn-default" type="button" id="cleanupNow">Clean up now</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lf-card">
+          <h3 class="lf-card-title">Log levels per node</h3>
+          <p class="lf-hint lf-intro">Only these levels are captured. Debug and Trace switch back automatically at "Until", so they are never left on by accident.</p>
+          <!-- MX: Data grid 2 on LogFiles.NodeLevel, no paging. Level = Drop-down (editable in grid), delete = Action button -->
+          <div class="widget-datagrid lf-grid lf-levels">
+            <div class="widget-datagrid-content">
+              <div class="table" role="grid">
+                <div class="table-content lf-levelcols" role="rowgroup" id="levelsBody">
+                  <div class="tr" role="row">
+                    <div class="th"><div class="column-header">Node</div></div>
+                    <div class="th"><div class="column-header">Level</div></div>
+                    <div class="th"><div class="column-header">Until</div></div>
+                    <div class="th"><div class="column-header"></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- MX: data view on a new NodeLevel (NAN_NodeLevel_New), horizontal row of inputs, class lf-addrow -->
+          <div class="lf-addrow">
+            <div class="form-group">
+              <label class="control-label" for="newNode">Node</label>
+              <!-- MX: Combo box on NodeLevel/Node with the nodes seen so far (LogFiles.SeenNode) -->
+              <input class="form-control" id="newNode" list="nodeList" placeholder="e.g. UserCommons" autocomplete="off">
+            </div>
+            <div class="form-group">
+              <label class="control-label" for="newLevel">Level</label>
+              <select class="form-control" id="newLevel">
+                <option>Trace</option><option selected>Debug</option><option>Info</option><option>Warning</option><option>Error</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="control-label" for="newFor">For</label>
+              <select class="form-control" id="newFor">
+                <option value="1">1 hour</option><option value="2" selected>2 hours</option><option value="4">4 hours</option>
+              </select>
+            </div>
+            <button class="btn btn-primary" type="button" id="addLevel">Add</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+</main>
+
+<datalist id="nodeList"></datalist>
+
+<!-- MX: pop-up page LogFiles.LogLine_Detail (Pop-up layout, no fixed height: one scroll, in .modal-body) -->
+<div class="mock-modal-backdrop" id="detailBackdrop" hidden>
+  <div class="modal-dialog mx-window lf-detail" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal-content mx-window-content">
+      <div class="modal-header mx-window-header">
+        <button type="button" class="close" data-close aria-label="Close">×</button>
+        <h4 id="detailTitle">Log line</h4>
+      </div>
+      <div class="modal-body mx-window-body">
+        <!-- MX: Layout grid of Text widgets -->
+        <div class="lf-detail-facts">
+          <div><span class="lf-label">Time</span><span class="lf-value lf-mono" id="dTime"></span></div>
+          <div><span class="lf-label">Level</span><span class="lf-value" id="dLevel"></span></div>
+          <div><span class="lf-label">Node</span><span class="lf-value lf-mono" id="dNode"></span></div>
+          <div><span class="lf-label">Instance</span><span class="lf-value lf-mono" id="dPod"></span></div>
+        </div>
+        <span class="lf-label">Message</span>
+        <!-- MX: Text widget, class lf-pre (pre-wrap, no own scroll) -->
+        <div class="lf-pre" id="dMessage"></div>
+        <div id="dStackWrap">
+          <span class="lf-label">Stack trace</span>
+          <div class="lf-pre lf-pre--stack" id="dStack"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-default" type="button" data-close>Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MX: confirmation of the "Clean up now" action button (Mendix's own confirmation dialog) -->
+<div class="mock-modal-backdrop" id="confirmBackdrop" hidden>
+  <div class="modal-dialog mx-window mock-confirm" role="alertdialog" aria-modal="true">
+    <div class="modal-content mx-window-content">
+      <div class="modal-header mx-window-header"><h4>Clean up now?</h4></div>
+      <div class="modal-body mx-window-body"><p id="confirmText"></p></div>
+      <div class="modal-footer">
+        <button class="btn btn-default" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="button" id="confirmYes">Clean up</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="mock.js"></script>
+</body>
+</html>

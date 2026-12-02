@@ -1,0 +1,235 @@
+mdl 1;
+
+-- LogFiles logic. Java actions are one-line calls into javasource/logfiles/implementation.
+
+DROP NANOFLOW IF EXISTS LogFiles.NAN_SearchFilter_Apply;
+/** Starts capturing the log on this instance. Call it from the app's after-startup microflow (every instance runs it). */
+CREATE OR MODIFY JAVA ACTION LogFiles.JA_Start() RETURNS Boolean
+AS $$
+logfiles.implementation.CaptureEngine.get().start();
+return true;
+$$;
+
+/** Reads the settings and node levels again on this instance, one second after the calling microflow has committed. Other instances follow within 30 seconds. */
+CREATE OR MODIFY JAVA ACTION LogFiles.JA_Reload() RETURNS Boolean
+AS $$
+logfiles.implementation.CaptureEngine.get().reloadSoon();
+return true;
+$$;
+
+/** Minute job: keeps capture running here, adds up the day counts, writes finished days' files, ends expired levels. */
+CREATE OR MODIFY JAVA ACTION LogFiles.JA_Housekeeping() RETURNS Boolean
+AS $$
+logfiles.implementation.CaptureEngine.get().start();
+logfiles.implementation.Housekeeping.run();
+return true;
+$$;
+
+/** Builds the day's text file in the background. The day shows Building until it is done. */
+CREATE OR MODIFY JAVA ACTION LogFiles.JA_BuildDayFile(
+  LogDay: LogFiles.LogDay NOT NULL
+) RETURNS Boolean
+AS $$
+java.util.Date day = LogDay.getMendixObject().getValue(getContext(), "Day");
+logfiles.implementation.DayFiles.buildInBackground(day.getTime());
+return true;
+$$;
+
+/** Deletes log lines, day files and day statistics older than the retention. Returns the number of log lines deleted. */
+CREATE OR MODIFY JAVA ACTION LogFiles.JA_Cleanup(
+  RetentionDays: Integer NOT NULL
+) RETURNS Long
+AS $$
+return logfiles.implementation.Cleanup.run(RetentionDays.intValue());
+$$;
+
+/** Fills the header numbers. */
+CREATE OR MODIFY JAVA ACTION LogFiles.JA_FillOverview(
+  Overview: LogFiles.Overview NOT NULL
+) RETURNS Boolean
+AS $$
+logfiles.implementation.Housekeeping.fillOverview(getContext(), Overview.getMendixObject());
+return true;
+$$;
+
+/** What the capture on this instance is doing (queue, written, dropped), for diagnosis. */
+CREATE OR MODIFY JAVA ACTION LogFiles.JA_Status() RETURNS String
+AS $$
+return logfiles.implementation.CaptureEngine.get().status();
+$$;
+
+/** Add to the app's after-startup microflow. */
+CREATE OR MODIFY MICROFLOW LogFiles.ASU_LogFiles ()
+RETURNS Boolean AS $Started
+BEGIN
+  $Started = CALL JAVA ACTION LogFiles.JA_Start();
+  RETURN true;
+END;
+
+CREATE OR MODIFY MICROFLOW LogFiles.SE_Housekeeping ()
+BEGIN
+  $Done = CALL JAVA ACTION LogFiles.JA_Housekeeping();
+END;
+
+CREATE OR MODIFY SCHEDULED EVENT LogFiles.SE_Housekeeping (
+  Microflow: LogFiles.SE_Housekeeping,
+  Repeat: Minutely,
+  Multiplier: 1,
+  Enabled: true,
+  OnOverlap: DelayNext,
+  TimeZone: UTC
+);
+
+CREATE OR MODIFY MICROFLOW LogFiles.SE_Cleanup ()
+BEGIN
+  DECLARE $Days Integer = @LogFiles.RetentionDays;
+  $Deleted = CALL JAVA ACTION LogFiles.JA_Cleanup(RetentionDays = $Days);
+END;
+
+CREATE OR MODIFY SCHEDULED EVENT LogFiles.SE_Cleanup (
+  Microflow: LogFiles.SE_Cleanup,
+  Repeat: Daily,
+  HourOfDay: 1,
+  MinuteOfHour: 0,
+  TimeZone: UTC,
+  Enabled: true
+);
+
+/** The single settings object, created with its defaults the first time. */
+CREATE OR MODIFY MICROFLOW LogFiles.DS_Settings ()
+RETURNS LogFiles.Settings AS $Result
+BEGIN
+  RETRIEVE $Existing FROM LogFiles.Settings FIRST;
+  IF $Existing != empty THEN
+    RETURN $Existing;
+  END IF;
+  $Created = CREATE LogFiles.Settings (CaptureEnabled = true, DefaultLevel = LogFiles.LogLevel.Info, MaxLinesPerDay = 2000000);
+  COMMIT $Created WITH EVENTS;
+  RETURN $Created;
+END;
+
+CREATE OR MODIFY MICROFLOW LogFiles.DS_Overview ()
+RETURNS LogFiles.Overview AS $Overview
+BEGIN
+  $Overview = CREATE LogFiles.Overview ();
+  $Filled = CALL JAVA ACTION LogFiles.JA_FillOverview(Overview = $Overview);
+  RETURN $Overview;
+END;
+
+/** The search form, starting with the last hour at Info and above. */
+CREATE OR MODIFY MICROFLOW LogFiles.DS_SearchFilter ()
+RETURNS LogFiles.SearchFilter AS $Filter
+BEGIN
+  $Filter = CREATE LogFiles.SearchFilter (
+    "Range" = LogFiles.TimeRange.H1,
+    "From" = addHours([%CurrentDateTime%], -1),
+    "To" = [%CurrentDateTime%],
+    MinLevel = LogFiles.LogLevel.Info,
+    MinSeverity = 2
+  );
+  RETURN $Filter;
+END;
+
+/** Time range and level buttons, and Refresh: sets the window to the chosen range ending now, and the level number. */
+CREATE NANOFLOW LogFiles.NAN_SearchFilter_Apply ($Filter: LogFiles.SearchFilter)
+BEGIN
+  CHANGE $Filter (
+    "From" = if $Filter/Range = LogFiles.TimeRange.M15 then addMinutes([%CurrentDateTime%], -15)
+      else if $Filter/Range = LogFiles.TimeRange.H1 then addHours([%CurrentDateTime%], -1)
+      else if $Filter/Range = LogFiles.TimeRange.H24 then addDays([%CurrentDateTime%], -1)
+      else if $Filter/Range = LogFiles.TimeRange.D7 then addDays([%CurrentDateTime%], -7)
+      else if $Filter/Range = LogFiles.TimeRange.D14 then addDays([%CurrentDateTime%], -14)
+      else $Filter/From,
+    "To" = if $Filter/Range = LogFiles.TimeRange.Custom then $Filter/To else [%CurrentDateTime%],
+    MinSeverity = if $Filter/MinLevel = LogFiles.LogLevel.Trace then 0
+      else if $Filter/MinLevel = LogFiles.LogLevel.Debug then 1
+      else if $Filter/MinLevel = LogFiles.LogLevel.Warning then 3
+      else if $Filter/MinLevel = LogFiles.LogLevel.Error then 4
+      else if $Filter/MinLevel = LogFiles.LogLevel.Critical then 5
+      else 2
+  );
+END;
+
+DROP NANOFLOW IF EXISTS LogFiles.NAN_SearchFilter_Custom;
+/** A date typed by hand makes the range Custom. */
+CREATE NANOFLOW LogFiles.NAN_SearchFilter_Custom ($Filter: LogFiles.SearchFilter)
+BEGIN
+  CHANGE $Filter ("Range" = LogFiles.TimeRange.Custom);
+END;
+
+DROP MICROFLOW IF EXISTS LogFiles.ACT_Settings_Save;
+/** Save on the Settings tab: store and apply at once on this instance. */
+CREATE MICROFLOW LogFiles.ACT_Settings_Save ($Settings: LogFiles.Settings)
+BEGIN
+  COMMIT $Settings WITH EVENTS REFRESH;
+  $Applied = CALL JAVA ACTION LogFiles.JA_Reload();
+  SHOW MESSAGE 'Saved. Active on this instance in a second, on the others within 30 seconds.' TYPE Information;
+END;
+
+DROP MICROFLOW IF EXISTS LogFiles.SUB_NodeLevel_RemoveSame;
+/** Removes an older level for the same node, so a node has one level. */
+CREATE MICROFLOW LogFiles.SUB_NodeLevel_RemoveSame ($NodeLevel: LogFiles.NodeLevel)
+BEGIN
+  RETRIEVE $Same FROM LogFiles.NodeLevel WHERE [Node = $NodeLevel/Node and id != $NodeLevel];
+  DELETE $Same;
+END;
+
+DROP MICROFLOW IF EXISTS LogFiles.ACT_NodeLevel_Save;
+/** Save in the add pop-up. Debug and Trace get an end time; other levels stay until removed. */
+CREATE MICROFLOW LogFiles.ACT_NodeLevel_Save ($NodeLevel: LogFiles.NodeLevel)
+BEGIN
+  IF trim($NodeLevel/Node) = '' THEN
+    VALIDATION FEEDBACK $NodeLevel/Node MESSAGE 'Choose a log node.';
+    RETURN;
+  END IF;
+  CALL MICROFLOW LogFiles.SUB_NodeLevel_RemoveSame(NodeLevel = $NodeLevel);
+  CHANGE $NodeLevel (
+    Node = trim($NodeLevel/Node),
+    "Until" = if $NodeLevel/Level != LogFiles.LogLevel.Trace and $NodeLevel/Level != LogFiles.LogLevel.Debug then empty
+      else if $NodeLevel/Duration = LogFiles.LevelDuration.H4 then addHours([%CurrentDateTime%], 4)
+      else if $NodeLevel/Duration = LogFiles.LevelDuration.H1 then addHours([%CurrentDateTime%], 1)
+      else addHours([%CurrentDateTime%], 2)
+  );
+  COMMIT $NodeLevel WITH EVENTS REFRESH;
+  $Applied = CALL JAVA ACTION LogFiles.JA_Reload();
+  CLOSE PAGE;
+END;
+
+DROP MICROFLOW IF EXISTS LogFiles.ACT_NodeLevel_Delete;
+CREATE MICROFLOW LogFiles.ACT_NodeLevel_Delete ($NodeLevel: LogFiles.NodeLevel)
+BEGIN
+  DELETE $NodeLevel REFRESH;
+  $Applied = CALL JAVA ACTION LogFiles.JA_Reload();
+END;
+
+DROP MICROFLOW IF EXISTS LogFiles.ACT_LogDay_Download;
+CREATE MICROFLOW LogFiles.ACT_LogDay_Download ($LogDay: LogFiles.LogDay)
+BEGIN
+  DOWNLOAD FILE $LogDay;
+END;
+
+DROP MICROFLOW IF EXISTS LogFiles.ACT_LogDay_Build;
+CREATE MICROFLOW LogFiles.ACT_LogDay_Build ($LogDay: LogFiles.LogDay)
+BEGIN
+  $Started = CALL JAVA ACTION LogFiles.JA_BuildDayFile(LogDay = $LogDay);
+END;
+
+DROP MICROFLOW IF EXISTS LogFiles.ACT_Cleanup_RunNow;
+CREATE MICROFLOW LogFiles.ACT_Cleanup_RunNow ()
+BEGIN
+  DECLARE $Days Integer = @LogFiles.RetentionDays;
+  $Deleted = CALL JAVA ACTION LogFiles.JA_Cleanup(RetentionDays = $Days);
+  SHOW MESSAGE 'Cleanup done: {1} log lines deleted.' TYPE Information WITH ({1} = toString($Deleted));
+END;
+
+GRANT EXECUTE ON MICROFLOW LogFiles.DS_Settings TO LogFiles.Admin;
+GRANT EXECUTE ON MICROFLOW LogFiles.DS_Overview TO LogFiles.Admin;
+GRANT EXECUTE ON MICROFLOW LogFiles.DS_SearchFilter TO LogFiles.Admin;
+GRANT EXECUTE ON NANOFLOW LogFiles.NAN_SearchFilter_Apply TO LogFiles.Admin;
+GRANT EXECUTE ON NANOFLOW LogFiles.NAN_SearchFilter_Custom TO LogFiles.Admin;
+GRANT EXECUTE ON MICROFLOW LogFiles.ACT_Settings_Save TO LogFiles.Admin;
+GRANT EXECUTE ON MICROFLOW LogFiles.ACT_NodeLevel_Save TO LogFiles.Admin;
+GRANT EXECUTE ON MICROFLOW LogFiles.ACT_NodeLevel_Delete TO LogFiles.Admin;
+GRANT EXECUTE ON MICROFLOW LogFiles.ACT_LogDay_Download TO LogFiles.Admin;
+GRANT EXECUTE ON MICROFLOW LogFiles.ACT_LogDay_Build TO LogFiles.Admin;
+GRANT EXECUTE ON MICROFLOW LogFiles.ACT_Cleanup_RunNow TO LogFiles.Admin;

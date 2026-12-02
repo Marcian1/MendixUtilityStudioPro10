@@ -1,0 +1,189 @@
+// LogFiles module stylesheet.
+// In Mendix: copy to themesource/logfiles/web/main.scss (Studio Pro compiles it with the theme).
+// Everything is scoped under lf-* classes that are set on containers/widgets via their Class property,
+// so it never changes other pages. Colours default to Atlas 3 values and can be overridden by the app theme.
+
+$lf-brand: #264AE5 !default;
+$lf-brand-soft: #EEF1FD !default;
+$lf-text: #0A1325 !default;
+$lf-text2: #6C7180 !default;
+$lf-text3: #3B4252 !default;
+$lf-line: #E7E8EA !default;
+$lf-bg: #F5F6F6 !default;
+$lf-ok: #2E9E3F !default;
+$lf-warn: #D97706 !default;
+$lf-bad: #E33F4E !default;
+$lf-radius: 8px !default;
+$lf-mono: Consolas, "SF Mono", Menlo, monospace !default;
+
+// ---- shared ----------------------------------------------------------------------------------
+.lf-hint { font-size: 12px; color: $lf-text2; margin: 6px 0 0; }
+.lf-intro { margin: 0 0 14px; font-size: 13px; }
+.lf-mono { font-family: $lf-mono; font-size: 13px; }
+.lf-num { text-align: right; font-variant-numeric: tabular-nums; }
+.lf-label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: $lf-text2; margin-bottom: 4px; }
+
+.lf-card {
+  background: #fff; border: 1px solid $lf-line; border-radius: $lf-radius; padding: 20px; margin-bottom: 20px;
+  box-shadow: 0 1px 2px rgba(10, 19, 37, .04);
+}
+.lf-card-title { font-size: 15px; font-weight: 600; margin: 0 0 16px; }
+
+// ---- page head -------------------------------------------------------------------------------
+.lf-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
+.lf-title { font-size: 26px; font-weight: 600; margin: 0 0 4px; letter-spacing: -.01em; }
+.lf-sub { margin: 0; color: $lf-text2; }
+
+.lf-status {
+  display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; white-space: nowrap; background: $lf-bg; color: $lf-text2;
+  &::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+}
+.lf-status--on { background: #E8F6EA; color: $lf-ok; }
+.lf-status--on::before { animation: lf-pulse 2s ease-in-out infinite; }
+.lf-status--limited { background: #FEF3E0; color: $lf-warn; }
+@keyframes lf-pulse { 50% { opacity: .35; } }
+
+.lf-stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  background: #fff; border: 1px solid $lf-line; border-radius: $lf-radius; margin-bottom: 8px;
+}
+.lf-stat { padding: 14px 20px; border-left: 1px solid $lf-line; min-width: 0; }
+.lf-stat:first-child { border-left: 0; }
+.lf-stat-label { display: block; font-size: 12px; color: $lf-text2; }
+.lf-stat-value { display: block; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-stat-value--bad { color: $lf-bad; }
+
+// ---- tabs ------------------------------------------------------------------------------------
+.lf-tabs > .nav-tabs > li > a { font-weight: 600; }
+
+// ---- search filter (data view on SearchFilter) -----------------------------------------------
+.lf-filter {
+  display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: flex-end;
+  background: #fff; border: 1px solid $lf-line; border-radius: $lf-radius $lf-radius 0 0; padding: 16px 20px 4px;
+}
+.lf-filter .lf-field { margin-bottom: 12px; }
+.lf-filter .form-control[type="datetime-local"] { width: 210px; }
+
+// Radio buttons rendered as a segmented control
+.lf-segmented.mx-radiobuttons {
+  display: inline-flex; flex-wrap: nowrap; gap: 0; padding: 3px; border-radius: 6px; background: $lf-bg; border: 1px solid $lf-line;
+  .radio { margin: 0; padding: 0; position: relative; }
+  input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+  label {
+    display: block; margin: 0; padding: 4px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 500;
+    color: $lf-text3; white-space: nowrap; line-height: 22px; transition: background .12s, color .12s;
+    &::before, &::after { display: none; }
+  }
+  label:hover { color: $lf-text; }
+  input:checked + label { background: #fff; color: $lf-brand; font-weight: 600; box-shadow: 0 1px 2px rgba(10, 19, 37, .12); }
+  input:focus-visible + label { outline: 2px solid $lf-brand; outline-offset: 1px; }
+}
+
+// ---- grids (Data grid 2) ---------------------------------------------------------------------
+.lf-grid.widget-datagrid {
+  background: #fff; border: 1px solid $lf-line; border-radius: $lf-radius; overflow: hidden;
+
+  .th { background: $lf-bg; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: $lf-text2; padding: 9px 14px; }
+  .td { padding: 9px 14px; display: flex; align-items: center; font-variant-numeric: tabular-nums; }
+  .tr[role="row"]:last-child > .td { border-bottom: 0; }
+}
+#tab-search .lf-grid.widget-datagrid, .lf-filter + .lf-grid.widget-datagrid { border-top: 0; border-radius: 0 0 $lf-radius $lf-radius; }
+
+.lf-gridfilters.widget-datagrid-header { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 16px; background: #fff; }
+.lf-gridfilter { flex: 0 1 260px; min-width: 180px; }
+.lf-gridfilter--wide { flex: 1 1 380px; }
+.lf-gridfilter .form-control {
+  padding-left: 34px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%236C7180' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E") no-repeat 11px center;
+}
+
+// log rows
+.lf-grid .tr.lf-row { cursor: pointer; }
+.lf-grid .tr.lf-row:hover > .td { background: $lf-brand-soft; }
+.lf-grid .tr.lf-row--error > .td { background: #FDF2F3; }
+.lf-grid .tr.lf-row--error > .td:first-child { box-shadow: inset 3px 0 0 $lf-bad; }
+.lf-grid .tr.lf-row--warning > .td:first-child { box-shadow: inset 3px 0 0 $lf-warn; }
+.lf-grid .tr.lf-row--error:hover > .td { background: #FBE4E7; }
+
+.lf-time { font-family: $lf-mono; font-size: 12.5px; color: $lf-text3; white-space: nowrap; }
+.lf-time-date { color: $lf-text2; margin-right: 6px; }
+.lf-node { font-family: $lf-mono; font-size: 12.5px; color: $lf-text3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-msg { font-family: $lf-mono; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; min-width: 0; }
+
+// level label: Text widget with dynamic class 'lf-level lf-level--' + Level
+.lf-level {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: $lf-text2; white-space: nowrap;
+  &::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+}
+.lf-level--critical, .lf-level--error { color: $lf-bad; }
+.lf-level--warning { color: $lf-warn; }
+.lf-level--info { color: $lf-brand; }
+.lf-level--debug, .lf-level--trace { color: #8A8F9C; }
+
+.lf-gridfooter.table-footer { gap: 16px; border-top: 1px solid $lf-line; }
+.lf-empty { grid-column: 1 / -1; padding: 40px 16px; text-align: center; color: $lf-text2; }
+
+// ---- day files -------------------------------------------------------------------------------
+.lf-days .td:last-child { justify-content: flex-end; }
+.lf-days .btn { height: 30px; padding: 0 12px; font-size: 13px; }
+.lf-day { font-weight: 600; }
+.lf-day-live {
+  margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: #E8F6EA; color: $lf-ok; text-transform: uppercase; letter-spacing: .04em;
+}
+.lf-muted { color: $lf-text2; }
+
+// ---- settings --------------------------------------------------------------------------------
+.lf-saved { margin-left: 12px; font-size: 13px; color: $lf-ok; opacity: 0; transition: opacity .2s; }
+.lf-saved--show { opacity: 1; }
+
+.lf-retention { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.lf-retention-days {
+  font-size: 40px; font-weight: 700; line-height: 1; color: $lf-brand; font-variant-numeric: tabular-nums;
+  &::after { content: "days"; display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: $lf-text2; margin-top: 4px; }
+}
+.lf-retention-text { color: $lf-text3; }
+
+.lf-facts {
+  display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 18px; font-size: 13px;
+  dt { color: $lf-text2; }
+  dd { margin: 0; font-weight: 600; }
+}
+
+.lf-levels { margin-bottom: 16px; }
+.lf-levels .td:last-child { justify-content: flex-end; }
+.lf-levels select.form-control { height: 30px; width: 130px; font-size: 13px; }
+.lf-until--soon { color: $lf-warn; font-weight: 600; }
+.lf-icon-btn {
+  border: 0; background: none; color: $lf-text2; cursor: pointer; padding: 4px 8px; border-radius: 4px; font-size: 16px; line-height: 1;
+  &:hover { background: #FDF2F3; color: $lf-bad; }
+}
+
+.lf-addrow { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.lf-addrow .form-group { margin: 0; flex: 0 1 200px; }
+.lf-addrow .form-group:first-child { flex: 1 1 240px; }
+
+// ---- detail pop-up (one scroll only: the pop-up body) ----------------------------------------
+.lf-detail-facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px;
+  > div { background: $lf-bg; border-radius: 6px; padding: 10px 12px; min-width: 0; }
+  .lf-value { display: block; font-weight: 600; overflow-wrap: anywhere; }
+}
+.lf-pre {
+  font-family: $lf-mono; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: $lf-bg; border: 1px solid $lf-line; border-radius: 6px; padding: 12px 14px; margin-bottom: 18px;
+}
+.lf-pre--stack { color: $lf-text3; font-size: 12px; }
+
+// ---- small screens ---------------------------------------------------------------------------
+@media (max-width: 767px) {
+  .lf-head { flex-direction: column; }
+  .lf-stat { border-left: 0; border-top: 1px solid $lf-line; }
+  .lf-stat:first-child { border-top: 0; }
+  .lf-segmented.mx-radiobuttons { flex-wrap: wrap; }
+}
+
+// equal-height cards in one layout grid row (row class lf-equal)
+.lf-equal > [class*="col-"] { display: flex; flex-direction: column; }
+.lf-equal > [class*="col-"] > .lf-card { flex: 1 1 auto; }

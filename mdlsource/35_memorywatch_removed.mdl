@@ -1,0 +1,17 @@
+mdl 1;
+
+-- MemoryWatch was removed from this project on 2026-12-02 (module, Java, styles, scripts 20-24 and its tests are gone;
+-- they stay in git history). This script is what removes it from a copy of the project that still has it.
+-- The menu item goes first so no menu entry points at a page that is about to disappear.
+
+CREATE OR MODIFY NAVIGATION Responsive
+  HOME PAGE MyFirstModule.Home_Web
+{
+  MENU ITEM 'Home' ( OnClick: SHOW PAGE MyFirstModule.Home_Web )
+  MENU ITEM 'Microflow profiler' ( OnClick: SHOW PAGE FlowScope.Executions )
+  MENU ITEM 'Resource monitor' ( OnClick: SHOW PAGE ResourceMonitor.Dashboard )
+  MENU ITEM 'Logs' ( OnClick: SHOW PAGE LogFiles.Logs )
+  MENU ITEM 'LogFiles playground' ( OnClick: SHOW PAGE MyFirstModule.LogFilesPlayground )
+};
+
+DROP MODULE IF EXISTS MemoryWatch;

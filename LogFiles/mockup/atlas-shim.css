@@ -1,0 +1,73 @@
+/* MOCK ONLY. Imitates what Atlas Core, Data widgets and the Switch widget already style in a real Mendix 10.24 app,
+   so the mockup looks like the app. Do NOT copy this file into Mendix; only main.scss goes there. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 14px/1.5 "Open Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #0A1325; background: #F8F8F8; }
+h1, h3, h4 { margin: 0; font-weight: 600; }
+button, input, select { font: inherit; }
+
+/* layout imitation (Atlas top bar layout) */
+.mock-topbar { height: 56px; background: #0A1325; color: #fff; display: flex; align-items: center; gap: 10px; padding: 0 24px; font-weight: 600; }
+.mock-logo { width: 22px; height: 22px; border-radius: 6px; background: #264AE5; display: inline-block; }
+.mock-content { padding: 32px 24px 48px; max-width: 1320px; margin: 0 auto; }
+
+/* Atlas layout grid */
+.row { display: flex; flex-wrap: wrap; margin: 0 -10px; }
+.row > [class*="col-"] { padding: 0 10px; flex: 1 1 100%; max-width: 100%; }
+@media (min-width: 768px) { .row > .col-md-6 { flex: 0 0 50%; max-width: 50%; } }
+
+/* Atlas forms */
+.form-group { margin-bottom: 16px; }
+.control-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: #3B4252; }
+.form-control { display: block; width: 100%; height: 36px; padding: 0 10px; color: #0A1325; background: #fff; border: 1px solid #CED0D3; border-radius: 4px; }
+.form-control:focus { outline: none; border-color: #264AE5; box-shadow: 0 0 0 3px rgba(38, 74, 229, .15); }
+select.form-control { padding-right: 28px; }
+
+/* Atlas buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border: 1px solid #CED0D3; border-radius: 4px; background: #fff; color: #0A1325; cursor: pointer; white-space: nowrap; }
+.btn:hover { background: #F5F6F6; }
+.btn-primary { background: #264AE5; border-color: #264AE5; color: #fff; }
+.btn-primary:hover { background: #1D39B8; border-color: #1D39B8; }
+.btn:disabled { opacity: .5; cursor: default; }
+
+/* Atlas tab container */
+.nav-tabs { display: flex; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid #E7E8EA; }
+.nav-tabs > li > a { display: block; padding: 10px 16px; color: #6C7180; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.nav-tabs > li.active > a { color: #264AE5; border-bottom-color: #264AE5; font-weight: 600; }
+.tab-pane { display: none; padding-top: 20px; }
+.tab-pane.active { display: block; }
+
+/* Atlas radio buttons */
+.mx-radiobuttons.inline { display: flex; flex-wrap: wrap; gap: 12px; }
+
+/* Data grid 2 (Data widgets 3.0) base */
+.widget-datagrid .table { width: 100%; }
+.widget-datagrid .table-content { display: grid; }
+.widget-datagrid .tr { display: contents; }
+.widget-datagrid .th, .widget-datagrid .td { padding: 8px 12px; border-bottom: 1px solid #E7E8EA; min-width: 0; }
+.widget-datagrid .th { font-weight: 600; background: #F5F6F6; }
+.widget-datagrid .table-footer { display: flex; align-items: center; justify-content: center; padding: 12px; }
+
+/* Switch widget */
+.widget-switch-btn-wrapper { width: 44px; height: 24px; border-radius: 12px; background: #CED0D3; position: relative; cursor: pointer; transition: background .15s; }
+.widget-switch-btn-wrapper.checked { background: #264AE5; }
+.widget-switch-btn { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.widget-switch-btn-wrapper.checked .widget-switch-btn { left: 23px; }
+
+/* Mendix pop-up */
+.mock-modal-backdrop { position: fixed; inset: 0; background: rgba(10, 19, 37, .45); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; z-index: 10; }
+.mock-modal-backdrop[hidden] { display: none; }
+.modal-dialog { width: 100%; max-width: 760px; max-height: 88vh; display: flex; }
+.modal-content { background: #fff; border-radius: 6px; box-shadow: 0 12px 40px rgba(10, 19, 37, .25); display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.modal-header { padding: 16px 20px; border-bottom: 1px solid #E7E8EA; display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; }
+.modal-header h4 { font-size: 17px; }
+.modal-header .close { border: 0; background: none; font-size: 22px; line-height: 1; color: #6C7180; cursor: pointer; }
+.modal-body { padding: 20px; overflow-y: auto; min-height: 0; }
+.modal-footer { padding: 12px 20px; border-top: 1px solid #E7E8EA; display: flex; justify-content: flex-end; gap: 8px; }
+.mock-confirm { max-width: 460px; }
+
+/* Column widths. In Mendix the Data grid sets these itself from each column's width setting:
+   log grid Time 200px, Level 110px, Node 190px, Message auto-fill. */
+.lf-cols { grid-template-columns: 200px 110px 190px minmax(0, 1fr); }
+.lf-daycols { grid-template-columns: minmax(180px, 1fr) 130px 100px 100px 100px 150px; }
+.lf-levelcols { grid-template-columns: minmax(200px, 1fr) 160px 200px 60px; }

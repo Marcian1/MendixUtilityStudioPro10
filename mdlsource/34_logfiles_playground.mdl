@@ -1,0 +1,100 @@
+mdl 1;
+
+-- Load-test playground for LogFiles in THIS project (not part of the reusable module).
+
+/**
+ * Logs Lines lines from Threads threads on node NodeName at Severity (0 Trace … 5 Critical); every 50th line
+ * carries an exception. Returns the time it took and the average cost of one log call on the calling threads.
+ */
+CREATE OR MODIFY JAVA ACTION MyFirstModule.JA_LogBurst(
+  Lines: Long NOT NULL,
+  Threads: Integer NOT NULL,
+  NodeName: String NOT NULL,
+  Severity: Integer NOT NULL
+) RETURNS String
+AS $$
+final com.mendix.logging.ILogNode node = com.mendix.core.Core.getLogger(NodeName);
+final com.mendix.logging.LogLevel[] levels = { com.mendix.logging.LogLevel.TRACE, com.mendix.logging.LogLevel.DEBUG, com.mendix.logging.LogLevel.INFO,
+  com.mendix.logging.LogLevel.WARNING, com.mendix.logging.LogLevel.ERROR, com.mendix.logging.LogLevel.CRITICAL };
+final com.mendix.logging.LogLevel level = levels[Math.max(0, Math.min(5, Severity.intValue()))];
+final int threads = Math.max(1, Threads.intValue());
+final long perThread = Math.max(1, Lines.longValue() / threads);
+final java.util.concurrent.atomic.AtomicLong callNanos = new java.util.concurrent.atomic.AtomicLong();
+final RuntimeException sample = new IllegalStateException("Sample failure for the load test");
+java.util.List<Thread> list = new java.util.ArrayList<>();
+long start = System.nanoTime();
+for (int t = 0; t < threads; t++) {
+  final int tn = t;
+  Thread th = new Thread(() -> {
+    long own = 0;
+    for (long i = 0; i < perThread; i++) {
+      String msg = "Request _" + Long.toHexString(i * 7919 + tn) + " for user u" + (i % 97) + ": GET /api/documents/" + (i % 50000) + " -> 200 in " + (i % 900) + " ms";
+      long a = System.nanoTime();
+      if (i % 50 == 0) { node.log(level, msg, sample); } else { node.log(level, msg); }
+      own += System.nanoTime() - a;
+    }
+    callNanos.addAndGet(own);
+  }, "LogBurst-" + t);
+  list.add(th);
+  th.start();
+}
+for (Thread th : list) { th.join(); }
+long ms = (System.nanoTime() - start) / 1_000_000;
+long total = perThread * threads;
+return total + " lines in " + ms + " ms; avg log call " + (callNanos.get() / Math.max(1, total)) + " ns; " + logfiles.implementation.CaptureEngine.get().status();
+$$;
+
+CREATE OR MODIFY NON-PERSISTENT ENTITY MyFirstModule.LogBurst (
+  Lines: Long DEFAULT 10000,
+  Threads: Integer DEFAULT 4,
+  NodeName: String(200),
+  Severity: Integer DEFAULT 2,
+  Result: String(unlimited)
+);
+
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY MyFirstModule.LogBurst TO MyFirstModule.User;
+
+CREATE OR MODIFY MICROFLOW MyFirstModule.DS_LogBurst ()
+RETURNS MyFirstModule.LogBurst AS $Burst
+BEGIN
+  $Burst = CREATE MyFirstModule.LogBurst (Lines = 10000, Threads = 4, NodeName = 'LoadTest', Severity = 2);
+  RETURN $Burst;
+END;
+
+DROP MICROFLOW IF EXISTS MyFirstModule.ACT_LogBurst;
+CREATE MICROFLOW MyFirstModule.ACT_LogBurst ($Burst: MyFirstModule.LogBurst)
+BEGIN
+  $Result = CALL JAVA ACTION MyFirstModule.JA_LogBurst(Lines = $Burst/Lines, Threads = $Burst/Threads, NodeName = $Burst/NodeName, Severity = $Burst/Severity);
+  CHANGE $Burst (Result = $Result);
+END;
+
+CREATE OR MODIFY PAGE MyFirstModule.LogFilesPlayground (
+  Title: 'LogFiles playground',
+  Layout: Atlas_Core.Atlas_Default,
+  Url: 'logfiles-playground'
+) {
+  layoutgrid lgP { row { column (DesktopWidth: 12) {
+    dataview dvBurst (DataSource: MICROFLOW MyFirstModule.DS_LogBurst, FormOrientation: Vertical) {
+      textbox txtLines (Label: 'Lines', Attribute: Lines)
+      textbox txtThreads (Label: 'Threads', Attribute: Threads)
+      textbox txtNode (Label: 'Node', Attribute: NodeName)
+      textbox txtSeverity (Label: 'Severity (0 Trace … 5 Critical)', Attribute: Severity)
+      actionbutton btnBurst (Caption: 'Log burst', Action: CALL MICROFLOW MyFirstModule.ACT_LogBurst(Burst = $currentObject) with (ProgressBar: Blocking), ButtonStyle: Primary)
+      dynamictext txtResult (Content: '{1}', ContentParams: ({1} = Result), Class: 'lf-pre')
+    }
+  } } }
+};
+
+GRANT EXECUTE ON MICROFLOW MyFirstModule.DS_LogBurst TO MyFirstModule.User;
+GRANT EXECUTE ON MICROFLOW MyFirstModule.ACT_LogBurst TO MyFirstModule.User;
+GRANT VIEW ON PAGE MyFirstModule.LogFilesPlayground TO MyFirstModule.User;
+
+CREATE OR MODIFY NAVIGATION Responsive
+  HOME PAGE MyFirstModule.Home_Web
+{
+  MENU ITEM 'Home' ( OnClick: SHOW PAGE MyFirstModule.Home_Web )
+  MENU ITEM 'Microflow profiler' ( OnClick: SHOW PAGE FlowScope.Executions )
+  MENU ITEM 'Resource monitor' ( OnClick: SHOW PAGE ResourceMonitor.Dashboard )
+  MENU ITEM 'Logs' ( OnClick: SHOW PAGE LogFiles.Logs )
+  MENU ITEM 'LogFiles playground' ( OnClick: SHOW PAGE MyFirstModule.LogFilesPlayground )
+};

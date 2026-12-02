@@ -46,3 +46,30 @@
   in the column instead. ALTER scripts 15/16 are not idempotent (re-exec fails on existing attributes).
   Verified in the running app: column shows 19 MB for SAMPLE_RunFlow, detail popup shows "87 to 106 MB (19)",
   ascending sort works. Number filter on the new column not clicked through.
+
+## 2026-12-02 LogFiles: in-app log capture, search, day files, 14-day cleanup
+
+- New reusable module `LogFiles` (Java in `javasource/logfiles/implementation`, MDL in `mdlsource/30-33`, playground in
+  `mdlsource/34` (MyFirstModule, not part of the module), docs and measurements in `LogFiles/README.md`, package
+  `exports/LogFiles.mpk`). App glue: `MyFirstModule.ASU_App` is now the after-startup flow (calls FlowScope's and LogFiles').
+- A `LogSubscriber` created at level NONE is attached to no node, and the runtime has no API to list nodes: register it at
+  INFO, keep the nodes from `getSubscriptions()`, then set each node with `ILogNode.subscribe(sub, level)`. A node's level
+  for our subscriber does not change the platform log (5,000 Debug lines captured, 0 in runtime.log).
+- Mendix delivers log lines to subscribers on its own thread: capture adds no measurable cost to the logging thread.
+- `Core.commitWithoutEvents` of LogLine objects wrote ~3,100 lines/s; a JDBC batch insert with ids from `Core.instantiate`
+  ~10,000/s. Mendix's `contains()` is `ILIKE '%x%'`: a rare word over 14 days of 5.3 M rows took 15.8 s, with a pg_trgm GIN
+  index 38 ms. The module builds it with CREATE INDEX CONCURRENTLY (writes go on, verified).
+- A Java action that re-reads settings inside the calling microflow sees the old values (the microflow's commit is not
+  visible yet): reload one second later (`reloadSoon`).
+- Bugs found by testing and fixed: daily limit reset by a restart (now from stored day totals), non-localized day shown
+  one day early with `formatDateTimeUTC` (use `formatDateTime`), node picker could not offer a node that never logged
+  (now free text plus suggestions).
+- Import test: `LogFiles.mpk` into a copy of GenAI Showcase gives only CE0463 (other Data widgets/Combobox versions);
+  Studio Pro "Update all widgets" is needed, `mxcli widget sync` and `mx update-widgets` on a partial copy did not clear it.
+- Not tested: two instances at once; security level On (project is Off).
+
+## 2026-12-02 MemoryWatch removed
+
+- Module `MemoryWatch` dropped (entities, 21 microflows, pages, Java, theme, scripts 20-24, `tests/memorywatch.test.mdl`, menu item). `mdlsource/35_memorywatch_removed.mdl` removes it from a copy that still has it. History is in git (earlier entries above describe how it worked).
+- Left on purpose: `FlowScope.CaptureEngine.runningFlows()` and the "recently finished" list were added for MemoryWatch; nothing calls them now, they are harmless and can go with the next FlowScope change.
+- `LogFiles.Settings` now has CREATE for `LogFiles.Admin` (found while preparing the Atlas Light install: this project runs security Off, so the missing right was invisible here; Atlas runs Production).
