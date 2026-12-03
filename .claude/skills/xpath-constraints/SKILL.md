@@ -11,14 +11,14 @@ description: "XPath constraint syntax for MDL — retrieve WHERE clauses, page d
 | lines | section |
 |---|---|
 | 28-34 | When to Use This Skill |
-| 35-75 | XPath vs Mendix Expressions |
-| 76-119 | Syntax Reference |
-| 120-292 | How a Constraint Is Laid Out on Disk |
-| 293-343 | Usage Contexts |
-| 344-383 | Enumeration Attributes |
-| 384-425 | Common Patterns |
-| 426-437 | Validation |
-| 438-447 | Troubleshooting |
+| 35-87 | XPath vs Mendix Expressions |
+| 88-131 | Syntax Reference |
+| 132-309 | How a Constraint Is Laid Out on Disk |
+| 310-375 | Usage Contexts |
+| 376-415 | Enumeration Attributes |
+| 416-457 | Common Patterns |
+| 458-469 | Validation |
+| 470-479 | Troubleshooting |
 
 <!-- /skill-index -->
 # XPath Constraints in MDL
@@ -45,6 +45,7 @@ This skill provides reference for writing XPath constraint expressions in MDL RE
 | Token quoting | `'[%CurrentUser%]'` (quoted) | `[%CurrentUser%]` (unquoted) |
 | Nested filter | `Assoc/entity[pred]` | Not applicable |
 | Arithmetic on value | **not supported** — pre-compute into a variable | `+`, `-`, `*`, `div`, `mod` |
+| Constant | **not supported** — assign it to a variable | `@Module.Constant` |
 
 > **XPath constraints cannot compute values.** `where [Seq = $Game/MoveSeq + 1]`
 > is a parse error (Mendix XPath has no arithmetic on the value side). Compute the
@@ -71,6 +72,17 @@ This skill provides reference for writing XPath constraint expressions in MDL RE
 > ```mdl
 > declare $Cutoff datetime = addDays([%CurrentDateTime%], -7);
 > retrieve $L from Mod.T where [DueDate > $Cutoff];
+> ```
+
+> **Constants are not available in XPath either.** `[Total > @Mod.C_Limit]`
+> parses, but mxbuild rejects a constant in a retrieve, a data source, an access
+> rule and a user task's targeting alike (`CE0161`, measured on 11.13.0) — an
+> unknown one too, so it is never a missing-constant error. `mxcli check`
+> refuses it (**MDL-XPATH03**). In a flow, assign it to a variable first:
+> ```mdl
+> -- ❌ WRONG: retrieve $L from Mod.T where [Total > @Mod.C_Limit];
+> declare $Limit integer = @Mod.C_Limit;
+> retrieve $L from Mod.T where [Total > $Limit];
 > ```
 
 ## Syntax Reference
@@ -280,6 +292,11 @@ where [System.owner = '[%CurrentUser%]']
 
 Common tokens: `[%CurrentUser%]`, `[%CurrentDateTime%]`, `[%CurrentObject%]`, `[%UserRole_RoleName%]`, `[%DayLength%]`
 
+> **`[%UserRole_RoleName%]` names a project user role, case-sensitively** (`show user
+> roles`). One that does not exist is CE1613 at the retrieve, data source or access
+> rule — and while any CE1613 is in the app, mx check reports no CE0161 at all.
+> `check --references` refuses it.
+
 ### ID Pseudo-Attribute
 
 The `id` pseudo-attribute compares object identity (GUID):
@@ -336,6 +353,21 @@ mdl 1;
 grant read *, write * on entity Module.Entity to Module.Role
   where [System.owner = '[%CurrentUser%]'];
 ```
+
+An access rule is stricter than a retrieve. Each of these fails the build with
+CE0161 at security level Production (measured on 11.14.0), and `check` reports
+it at the grant (ako/mxcli#2099):
+
+- **No variables at all** — not `$x`, not `$currentUser` (**MDL-XPATH04**). The
+  current user is the token `'[%CurrentUser%]'`, compared with an association
+  to `System.User` (or a specialization) or with `System.owner` — never with an
+  attribute.
+- **A literal of the attribute's type**: `[Count = 5]`, not `'5'`; a String
+  takes a quoted string; a Boolean `true()`, `false()` or `'true'`/`'false'`;
+  an enumeration the **key**, case-sensitively (`'Red'`, not `'red'`, and not
+  the caption).
+- `empty` on an association (MDL047), an association without its module
+  (MDL-XPATH01), and `System.owner` on an entity that does not store it.
 
 Sibling groups (`where [a][b]`) are kept as one constraint. The old quoted form
 `grant Module.Role on Module.Entity (...) where '[...]'` still parses, warns
@@ -428,8 +460,8 @@ grant read * on entity Module.Item to Module.User where [System.owner = '[%Curre
 Always validate XPath syntax before execution:
 
 ```bash
-# Syntax check (no project needed)
-./bin/mxcli check script.mdl
+# Syntax check only (--no-project: do not auto-detect an .mpr in this directory)
+./bin/mxcli check script.mdl --no-project
 
 # with reference validation (needs project)
 ./bin/mxcli check script.mdl -p app.mpr --references

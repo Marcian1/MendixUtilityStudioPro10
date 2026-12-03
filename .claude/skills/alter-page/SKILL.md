@@ -181,8 +181,7 @@ set (Action: call microflow Module.ACT_Other) on btnSave
 set (Action: SAVE CHANGES CLOSE PAGE) on btnSave
 set (Action: SHOW PAGE Module.DetailPage) on btnEdit
 
--- Retarget ONE named action slot of a pluggable widget, by the widget's own
--- property key (the same key `create page` takes: `createFileAction: …`).
+-- ONE named action slot of a pluggable widget, by its property key (as `create page` takes it):
 set ('createFileAction': call microflow Module.ACT_CreateFile) on fileUploader1
 set ('onSelectionChange': show page Module.Detail) on dgOrders
 
@@ -212,8 +211,9 @@ so a silent write would build cleanly and then fail to open.
 
 | Property | Widget Types | Value Type | Example |
 |----------|-------------|------------|---------|
-| `Action` | Widgets with an on-click action: ACTIONBUTTON, LINKBUTTON, CONTAINER, LISTVIEW, STATICIMAGE, DYNAMICIMAGE | Any `create page` action expression | `set (Action: call microflow M.ACT_Go) on card1` |
+| `Action` (alias `onClick`) | Widgets with an on-click action: ACTIONBUTTON, LINKBUTTON, CONTAINER, LISTVIEW, STATICIMAGE, DYNAMICIMAGE — and a pluggable widget's click slot (GALLERY / DATAGRID row click). A gallery row click on a single-click selection is refused under `mdl 1;` (MDL-WIDGET36): add `onClickTrigger: 'double'` to the SET, or `replace` the gallery with `Selection: None` | Any `create page` action expression | `set (Action: call microflow M.ACT_Go) on card1` |
 | `'<slotKey>'` | Pluggable widgets — any **action-typed** property (File Uploader `createFileAction`, DataGrid 2 `onSelectionChange`, …) | Any `create page` action expression | `set ('createFileAction': call microflow M.ACT_Create) on fileUploader1` — refused, naming the widget's action slots, if the key is not action-typed |
+| `OnChange`, `OnEnter`, `OnLeave`, `OnEnterKeyPress` | Built-in inputs: TEXTBOX, TEXTAREA, DATEPICKER, DROPDOWN, CHECKBOX, RADIOBUTTONS (`OnEnterKeyPress`: TEXTBOX only). The stored names (`OnChangeAction`, …) work too | Any `create page` action expression | `set (OnChange: call microflow M.OCH_Amount(Entry = $currentObject)) on txtAmount` — refused, naming the widget's event actions, if it has no such event |
 | `caption` | ACTIONBUTTON, LINKBUTTON | String | `set (caption: 'Submit') on btnSave` |
 | `content` | DYNAMICTEXT | String | `set (content: 'New Heading') on txtTitle` |
 | `RenderMode` | DYNAMICTEXT | Text, Paragraph, H1–H6 (any case; another value is refused, naming the set) | `set (RenderMode: H2) on txtTitle` |
@@ -227,8 +227,8 @@ so a silent write would build cleanly and then fail to open.
 | `Title` | Page-level only (case-sensitive) | String | `set (Title: 'Edit Customer')` |
 | `Documentation` | Page-level only (case-sensitive) | String (`''` clears) | `set (Documentation: 'Coordinator triage step.')` |
 | `layout` | Page-level only | Qualified name | `set layout = Atlas_Core.Atlas_Default` |
-| `PopupWidth` | Page-level only (case-sensitive) | Positive integer (pixels) | `set (PopupWidth: 800)` |
-| `PopupHeight` | Page-level only (case-sensitive) | Positive integer (pixels) | `set (PopupHeight: 480)` |
+| `PopupWidth` | Page-level only (case-sensitive) | Integer ≥ 0 (pixels; 0 = auto-size) | `set (PopupWidth: 800)` |
+| `PopupHeight` | Page-level only (case-sensitive) | Integer ≥ 0 (pixels; 0 = auto-size) | `set (PopupHeight: 480)` |
 | `PopupResizable` | Page-level only (case-sensitive) | Boolean | `set (PopupResizable: true)` |
 | `Class` | Page-level (case-sensitive, no ON) | CSS class string | `set (Class: 'container-fluid bg-light')` |
 | `Style` | Page-level (case-sensitive, no ON) | Inline CSS string | `set (Style: 'min-height: 100vh')` |
@@ -243,22 +243,11 @@ so a silent write would build cleanly and then fail to open.
 > `Editable` on a non-input widget is rejected. This mirrors CREATE PAGE's
 > `visible:` — see the create-page skill for enum-value rules.
 
-**Pluggable widget properties** use quoted names to set values in the widget's `Object.Properties[]`. Boolean values are stored as `"yes"`/`"no"` in BSON. An **attribute** property binds as in CREATE: `Attr` (the bound entity's), `Module.Entity.Attr`, or `$Param.Attr` — `set (eventDataAttribute: $Ctx.EventData) on chart1`; an attribute the bound entity lacks is refused (CE1613, CE7247).
+**Pluggable widget properties** use quoted names to set values in the widget's `Object.Properties[]`. Boolean values are stored as `"yes"`/`"no"` in BSON. An **attribute** property binds as in CREATE: `Attr` (the bound entity's), `Module.Entity.Attr`, `$Param.Attr` — `set (eventDataAttribute: $Ctx.EventData) on chart1` — or `Assoc/Attr` over associations, stored with its steps as CREATE stores it (`set (booleanAttribute: Order_Customer/Active) on sw`); an attribute the bound entity lacks is refused (CE1613, CE7247), and so is a reference-set hop or a reference followed from its non-owner end on a property linked to no data source.
 
 **Column property names are case-insensitive** in MDL — `set (caption: …)` and `set (Caption: …)` both work. The internal BSON keys are dictated by the widget schema and stay case-sensitive on the storage side.
 
-> **Warning: Style on DYNAMICTEXT** — Setting `style` directly on a DYNAMICTEXT widget crashes MxBuild with a NullReferenceException. Wrap the DYNAMICTEXT in a CONTAINER and apply styling to the container instead:
-> ```sql
-> -- Wrong: crashes MxBuild
-> SET (Style: 'color: red;') ON txtHeading
->
-> -- Correct: style the container
-> REPLACE txtHeading WITH {
->   CONTAINER ctnHeading (Style: 'color: red;') {
->     DYNAMICTEXT txtHeading (Content: 'Heading', RenderMode: H2)
->   }
-> }
-> ```
+> **Style on DYNAMICTEXT** works like on any widget: `SET (Style: 'color: red;') ON txtHeading`. (An old warning that it crashes MxBuild does not reproduce.) Prefer `Class:` with a theme class for anything reusable.
 
 #### Changing a widget's DataSource
 
@@ -383,6 +372,17 @@ alter page MyModule.Customer_Edit {
 
 Replaces the target widget with one or more new widgets. The new widgets use the same syntax as `create page`, and may reuse the names of the widgets the replace removes. `insert into dvMain.footer { … }` appends to a footer and `drop dvMain.footer` empties it.
 
+### MOVE and WRAP - Rearrange Existing Widgets
+
+```sql
+mdl 1;
+alter page MyModule.Order_Lines {
+  wrap dgLines in { dataview dvOrder (DataSource: $Order) { } } move txtTitle into dvOrder;
+};
+```
+
+`wrap` takes a named container, dataview or groupbox; `move` goes `after`, `before` or `into`. Neither rebuilds the widget, so a legacy classic Data grid can be wrapped in a data view after an upgrade. A move into itself, or into a non-container, is refused.
+
 ### DataGrid Column Operations
 
 A DataGrid 2 column is addressed by what `describe page` prints in it: `grid column(Attr)` for its `attribute:`, `grid column('Caption')` for its `caption:`. See "DataGrid 2 columns: how to address them" below.
@@ -451,7 +451,7 @@ alter page MyModule.Order_Edit {
 Adds a `Forms$PageParameter` (or `Forms$SnippetParameter`) to the stored document and touches nothing else — reach for it instead of `create or replace page`, which rebuilds every widget and loses whatever `describe` does not round-trip. Same declaration as `Params:` on CREATE.
 
 - **A page with a `Url` needs a `{Name}` segment per parameter** (CE5601). Set it in the same statement — `set (Url: 'orders/{Customer}/{Order}');` — or exec refuses and prints the URL to use.
-- **A snippet parameter must be an entity** (MDL087 / CE0046).
+- **A snippet parameter is an entity, or a primitive from Mendix 11.17** — below 11.17 a primitive is CE0046 and refused (MDL-VERSION01).
 - **Callers are not updated.** Every page that opens this page (or places this snippet) must now pass the parameter; `mxcli docker check` names the ones that do not.
 
 ### DROP Parameters - Remove a Parameter

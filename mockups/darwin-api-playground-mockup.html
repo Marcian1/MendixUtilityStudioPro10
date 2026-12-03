@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Darwin API playground – mockup (Mendix 10.24)</title>
+<!--
+  DarwinPlayground mockup. One file, three parts:
+    <style id="atlas-shim">  = what Atlas Core + Data widgets already style in a real Mendix 10.24 app. MOCK ONLY, not copied.
+    <style id="module-css">  = the module stylesheet (prefix dp-). Becomes themesource/darwinplayground/web/main.scss as-is.
+    <script>                 = fake data and clicks. In Mendix: widgets, nanoflows, microflows and two Java actions.
+  The markup uses the DOM and class names Mendix 10.24 renders (layout grid, tab container, list view, Data grid 2,
+  text box, drop-down, check box, radio buttons, pop-up). Every block carries an MX: comment naming its widget.
+  The demo catalog holds 9 operations; the real module imports all ~320 from the OpenAPI spec.
+-->
+
+<style id="atlas-shim">
+/* MOCK ONLY. Imitates Atlas Core / Data widgets in Mendix 10.24. Not copied into the app. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 14px/1.5 "Open Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #0A1325; background: #F8F8F8; }
+h1, h2, h3, h4 { margin: 0; font-weight: 600; }
+button, input, select, textarea { font: inherit; }
+.mock-topbar { height: 56px; background: #0A1325; color: #fff; display: flex; align-items: center; gap: 10px; padding: 0 24px; font-weight: 600; }
+.mock-logo { width: 22px; height: 22px; border-radius: 6px; background: #264AE5; display: inline-block; }
+.mock-content { padding: 28px 24px 48px; max-width: 1360px; margin: 0 auto; }
+.row { display: flex; flex-wrap: wrap; margin: 0 -10px; }
+.row > [class*="col-"] { padding: 0 10px; flex: 1 1 100%; max-width: 100%; }
+@media (min-width: 992px) {
+  .row > .col-md-3 { flex: 0 0 25%; max-width: 25%; } .row > .col-md-4 { flex: 0 0 33.333%; max-width: 33.333%; }
+  .row > .col-md-6 { flex: 0 0 50%; max-width: 50%; } .row > .col-md-8 { flex: 0 0 66.666%; max-width: 66.666%; }
+  .row > .col-md-9 { flex: 0 0 75%; max-width: 75%; }
+}
+.form-group { margin-bottom: 14px; }
+.control-label { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 600; color: #3B4252; }
+.form-control { display: block; width: 100%; height: 36px; padding: 0 10px; color: #0A1325; background: #fff; border: 1px solid #CED0D3; border-radius: 4px; }
+textarea.form-control { height: auto; padding: 8px 10px; resize: vertical; }
+.form-control:focus { outline: none; border-color: #264AE5; box-shadow: 0 0 0 3px rgba(38, 74, 229, .15); }
+.form-control[readonly] { background: #F5F6F6; }
+.mx-checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.mx-checkbox input { width: 16px; height: 16px; accent-color: #264AE5; margin: 0; }
+.mx-radiobuttons.inline { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 16px; border: 1px solid #CED0D3; border-radius: 4px; background: #fff; color: #0A1325; cursor: pointer; white-space: nowrap; }
+.btn:hover { background: #F5F6F6; }
+.btn-primary { background: #264AE5; border-color: #264AE5; color: #fff; }
+.btn-primary:hover { background: #1D39B8; border-color: #1D39B8; }
+.btn-danger { color: #E33F4E; border-color: #F2B8BE; }
+.btn-sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.nav-tabs { display: flex; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid #E7E8EA; }
+.nav-tabs > li > a { display: block; padding: 10px 16px; color: #6C7180; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.nav-tabs > li.active > a { color: #264AE5; border-bottom-color: #264AE5; font-weight: 600; }
+.tab-pane { display: none; padding-top: 20px; }
+.tab-pane.active { display: block; }
+.mx-listview > ul { list-style: none; margin: 0; padding: 0; }
+.mx-listview-loadMore { display: block; width: 100%; margin-top: 8px; }
+.widget-datagrid .table-content { display: grid; }
+.widget-datagrid .tr { display: contents; }
+.widget-datagrid .th, .widget-datagrid .td { padding: 9px 12px; border-bottom: 1px solid #E7E8EA; min-width: 0; }
+.widget-datagrid .th { font-weight: 600; background: #F5F6F6; font-size: 13px; }
+.widget-datagrid .tr.clickable .td { cursor: pointer; }
+.widget-datagrid .tr.clickable:hover .td { background: #F5F7FE; }
+.widget-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+.mock-modal-backdrop { position: fixed; inset: 0; background: rgba(10, 19, 37, .45); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; z-index: 10; }
+.mock-modal-backdrop[hidden] { display: none; }
+.modal-dialog { width: 100%; max-width: 820px; max-height: 88vh; display: flex; }
+.modal-content { background: #fff; border-radius: 6px; box-shadow: 0 12px 40px rgba(10, 19, 37, .25); display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.modal-header { padding: 16px 20px; border-bottom: 1px solid #E7E8EA; display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; }
+.modal-header h4 { font-size: 17px; }
+.modal-header .close { border: 0; background: none; font-size: 22px; line-height: 1; color: #6C7180; cursor: pointer; }
+.modal-body { padding: 20px; overflow-y: auto; min-height: 0; } /* = Mendix .region-content: the ONE scroll of a pop-up */
+.modal-footer { padding: 12px 20px; border-top: 1px solid #E7E8EA; display: flex; justify-content: flex-end; gap: 8px; }
+/* Column widths: in Mendix the Data grid sets these from each column's width setting. */
+.dp-histcols { grid-template-columns: 150px 80px minmax(0, 1fr) 90px 80px 140px 160px; }
+.dp-mockcols { grid-template-columns: 110px 80px minmax(0, 1fr) 80px 120px; }
+</style>
+
+<style id="module-css">
+/* ===== DarwinPlayground module stylesheet (themesource/darwinplayground/web/main.scss). Prefix dp-. ===== */
+/* variables on :root because pop-ups render outside the page container */
+:root { --dp-blue: #264AE5; --dp-line: #E7E8EA; --dp-muted: #6C7180; --dp-soft: #F5F6F6; --dp-mono: "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace; }
+
+/* header */
+.dp-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.dp-title { font-size: 24px; }
+.dp-sub { margin: 4px 0 0; color: var(--dp-muted); }
+.dp-headright { display: flex; align-items: center; gap: 10px; }
+.dp-headright .form-control { width: 220px; }
+
+/* cards */
+.dp-card { background: #fff; border: 1px solid var(--dp-line); border-radius: 8px; padding: 18px 20px; margin-bottom: 20px; }
+.dp-cardtitle { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--dp-muted); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+.dp-muted { color: var(--dp-muted); font-size: 13px; }
+.dp-mono { font-family: var(--dp-mono); font-size: 13px; }
+
+/* method badge (Badge widget, class from Method enum: dp-m-get / -post / -put / -delete) */
+.dp-method { font-family: var(--dp-mono); font-size: 11px; letter-spacing: .03em; min-width: 54px; text-align: center; border-radius: 4px; padding: 1px 6px; }
+.dp-m-get { background: #E6F4EA; color: #1E7B34; }
+.dp-m-post { background: #E9EDFC; color: #264AE5; }
+.dp-m-put { background: #FFF4E0; color: #A35F00; }
+.dp-m-delete { background: #FDECEE; color: #C42536; }
+
+/* status chip (Badge widget, class from the status group) */
+.dp-status-2 { background: #E6F4EA; color: #1E7B34; }
+.dp-status-4 { background: #FFF4E0; color: #A35F00; }
+.dp-status-5, .dp-status-0 { background: #FDECEE; color: #C42536; }
+.dp-status-info { background: var(--dp-soft); color: #3B4252; }
+
+/* catalog (list view of Operation) */
+.dp-catalog .mx-listview li { padding: 9px 10px; border-radius: 6px; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 2px; align-items: center; }
+.dp-catalog .mx-listview li:hover { background: var(--dp-soft); }
+.dp-catalog .mx-listview li.selected { background: #EEF1FD; box-shadow: inset 3px 0 0 var(--dp-blue); }
+.dp-catalog .dp-oppath { font-family: var(--dp-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.dp-catalog .dp-opsum { grid-column: 2; color: var(--dp-muted); font-size: 12.5px; }
+.dp-areahead { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dp-muted); padding: 10px 10px 4px; }
+.dp-catalog .dp-filters { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 8px; margin-bottom: 8px; }
+
+/* request */
+.dp-opline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dp-oppath-lg { font-family: var(--dp-mono); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.dp-desc { margin: 6px 0 14px; color: #3B4252; }
+.dp-toolbar { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; margin-bottom: 6px; }
+.dp-toolbar .form-group { margin-bottom: 0; }
+.dp-actions { display: flex; gap: 8px; }
+
+/* params (list view of ScenarioParam, grouped by Location) */
+.dp-paramgroup { margin-top: 16px; }
+.dp-paramgroup-title { font-size: 12px; font-weight: 600; color: var(--dp-muted); text-transform: uppercase; letter-spacing: .05em; padding-bottom: 6px; border-bottom: 1px solid var(--dp-line); }
+.dp-param { display: grid; grid-template-columns: 22px 190px minmax(0, 1fr); gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid #F0F1F2; }
+.dp-param .dp-pname { font-family: var(--dp-mono); font-size: 13px; overflow-wrap: anywhere; }
+.dp-param .dp-req { color: #C42536; margin-left: 2px; }
+.dp-param .dp-ptype { display: block; font-family: inherit; color: var(--dp-muted); font-size: 11.5px; }
+.dp-param .form-control { height: 32px; }
+.dp-param textarea.form-control { font-family: var(--dp-mono); font-size: 12.5px; min-height: 86px; }
+.dp-param.off .dp-pname, .dp-param.off .form-control { opacity: .45; }
+.dp-file { display: flex; align-items: center; gap: 10px; }
+.dp-options { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; }
+
+/* response */
+.dp-resphead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.dp-resphead .widget-badge { font-size: 13px; padding: 3px 10px; }
+.dp-meta { color: var(--dp-muted); font-size: 13px; }
+.dp-resphead .dp-spacer { flex: 1; }
+.dp-code { display: block; font-family: var(--dp-mono); font-size: 12.5px; line-height: 1.55; background: #0F1830; color: #DDE3F4; border-radius: 6px; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.dp-code .k { color: #8FB4FF; } .dp-code .s { color: #A6E3A1; } .dp-code .n { color: #F9C97C; }
+.dp-empty { padding: 28px; text-align: center; color: var(--dp-muted); border: 1px dashed #CED0D3; border-radius: 6px; }
+.dp-spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #CED0D3; border-top-color: var(--dp-blue); border-radius: 50%; animation: dp-spin .8s linear infinite; vertical-align: -2px; }
+@keyframes dp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dp-spin { animation: dp-pulse 1.2s ease-in-out infinite; } }
+@keyframes dp-pulse { 50% { opacity: .35; } }
+.dp-resptabs .nav-tabs > li > a { padding: 8px 12px; font-size: 13px; }
+.dp-resptabs .tab-pane { padding-top: 12px; }
+
+/* connections */
+.dp-conn .mx-listview li { padding: 10px 12px; border: 1px solid var(--dp-line); border-radius: 6px; margin-bottom: 8px; cursor: pointer; }
+.dp-conn .mx-listview li.selected { border-color: var(--dp-blue); background: #F5F7FE; }
+.dp-conn .dp-connname { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.dp-conn .dp-connurl { font-family: var(--dp-mono); font-size: 12px; color: var(--dp-muted); overflow-wrap: anywhere; }
+.dp-section { font-size: 13px; font-weight: 600; margin: 8px 0 10px; padding-top: 12px; border-top: 1px solid var(--dp-line); }
+.dp-section:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.dp-signin { display: grid; grid-template-columns: 170px 90px minmax(0, 1fr); gap: 8px 12px; align-items: center; font-size: 13px; }
+.dp-signin .dp-mono { overflow-wrap: anywhere; color: #3B4252; }
+
+/* mock server */
+.dp-segmented .radio { position: relative; }
+.dp-segmented input { position: absolute; opacity: 0; }
+.dp-segmented label { display: inline-block; padding: 6px 14px; border: 1px solid #CED0D3; border-radius: 4px; cursor: pointer; font-size: 13px; background: #fff; }
+.dp-segmented input:checked + label { background: #EEF1FD; border-color: var(--dp-blue); color: var(--dp-blue); font-weight: 600; }
+.dp-inline { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.dp-inline .form-group { margin-bottom: 0; }
+.dp-note { background: #F5F7FE; border: 1px solid #D9E0FB; border-radius: 6px; padding: 10px 12px; font-size: 13px; color: #3B4252; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+
+<div class="mock-topbar"><span class="mock-logo"></span>MendixUtility</div>
+
+<main class="mock-content">
+<!-- MX: page DarwinPlayground.Playground (URL /darwin-playground, layout Atlas_Default). Container class dp-page -->
+<div class="dp-page">
+
+  <!-- MX: container dp-head. Title/sub = Text widgets. Right: data view on the user's PlaygroundSession (non-persistent, DS_Session) -->
+  <header class="dp-head">
+    <div>
+      <h1 class="dp-title">Darwin API playground</h1>
+      <p class="dp-sub">Try any Content Server REST call, see exactly what went out and what came back.</p>
+    </div>
+    <div class="dp-headright">
+      <!-- MX: drop-down (reference selector) PlaygroundSession_Connection. On change: ACT_Session_ChangeConnection -->
+      <select class="form-control" id="hdrConn"></select>
+      <!-- MX: Badge widget, caption + class from the connection's sign-in state -->
+      <span class="widget-badge dp-status-2" id="hdrState">Signed in</span>
+    </div>
+  </header>
+
+  <!-- MX: Tab container, class dp-tabs -->
+  <div class="mx-tabcontainer dp-tabs">
+    <ul class="mx-tabcontainer-tabs nav nav-tabs" role="tablist">
+      <li class="active"><a href="#" data-tab="console">Console</a></li>
+      <li><a href="#" data-tab="history">History</a></li>
+      <li><a href="#" data-tab="connections">Connections</a></li>
+      <li id="mockTabLi"><a href="#" data-tab="mock">Mock server</a></li>
+    </ul>
+    <div class="mx-tabcontainer-content tab-content">
+
+      <!-- ================================ CONSOLE ================================ -->
+      <div class="mx-tabcontainer-pane tab-pane active" id="tab-console">
+        <!-- MX: layout grid, one row: col 4 (catalog) + col 8 (request/response) -->
+        <div class="row">
+          <div class="col-md-4">
+            <!-- MX: container dp-card dp-catalog -->
+            <div class="dp-card dp-catalog">
+              <div class="dp-cardtitle"><span>Operations</span><span class="dp-muted" id="opCount"></span></div>
+              <!-- MX: data view on non-persistent CatalogFilter: text box Search (on change, 300 ms delay) + drop-down Area (enum built from spec tags) -->
+              <div class="dp-filters">
+                <input class="form-control" id="opSearch" placeholder="Search path or summary">
+                <select class="form-control" id="opArea"><option value="">All areas</option></select>
+              </div>
+              <!-- MX: list view on Operation, XPath on CatalogFilter, sorted Area, Path; page size 25 = "Load more" button, no inner scroll.
+                   Item: Badge (Method) + Text (Path) + Text (Summary). On click: ACT_Operation_Select -->
+              <div class="mx-listview" id="opList"><ul></ul></div>
+              <button class="btn btn-sm mx-listview-loadMore" disabled>Load more (demo shows 9 of 320)</button>
+            </div>
+          </div>
+
+          <div class="col-md-8">
+            <!-- MX: data view on Scenario (the selected variation, DS_Session/CurrentScenario). Container dp-card -->
+            <div class="dp-card" id="reqCard">
+              <div class="dp-opline">
+                <span class="widget-badge dp-method" id="reqMethod"></span>
+                <span class="dp-oppath-lg" id="reqPath"></span>
+              </div>
+              <!-- MX: Text widget Operation/Summary + Description (first 300 chars, "Show full description" pop-up) -->
+              <p class="dp-desc" id="reqDesc"></p>
+
+              <div class="dp-toolbar">
+                <div class="form-group">
+                  <label class="control-label">Variation</label>
+                  <!-- MX: drop-down, Scenario_Operation selectable objects of this operation. On change: ACT_Scenario_Open -->
+                  <select class="form-control" id="reqVariation"></select>
+                </div>
+                <div class="form-group">
+                  <label class="control-label">Sign in with</label>
+                  <!-- MX: drop-down on Scenario/AuthMode (enum: OTDS ticket + IGAM token / Service account ticket / No authentication) -->
+                  <select class="form-control" id="reqAuth">
+                    <option value="otds">OTDS ticket + IGAM token</option>
+                    <option value="sa">Service account ticket</option>
+                    <option value="none">No authentication</option>
+                  </select>
+                </div>
+                <div class="dp-actions">
+                  <!-- MX: action buttons. Save = ACT_Scenario_SaveAs (pop-up asking a name). Send = nanoflow ACT_Scenario_Send (gets OTDS ticket in the browser, then JA_SendScenario) -->
+                  <button class="btn" id="btnSave">Save as…</button>
+                  <button class="btn btn-primary" id="btnSend">Send</button>
+                </div>
+              </div>
+
+              <!-- MX: one list view per Location (Path / Query / Form / File / Header), over ScenarioParam.
+                   Item: check box Enabled + Text Name (+ required star, Type) + text box / text area (body) / file manager (FileDocument per file param) -->
+              <div id="params"></div>
+
+              <!-- MX: check boxes on Scenario -->
+              <div class="dp-options">
+                <label class="mx-checkbox"><input type="checkbox" id="optSuppress"> Add <span class="dp-mono">suppress_response_codes</span></label>
+                <label class="mx-checkbox"><input type="checkbox" id="optPretty" checked> Pretty-print JSON answer</label>
+              </div>
+            </div>
+
+            <!-- MX: data view on Run (the last run of this scenario, DS_Scenario_LastRun). Container dp-card -->
+            <div class="dp-card">
+              <div class="dp-cardtitle"><span>Response</span></div>
+              <div id="respArea"><div class="dp-empty">Pick a variation and press <b>Send</b>.</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================ HISTORY ================================ -->
+      <div class="mx-tabcontainer-pane tab-pane" id="tab-history">
+        <div class="dp-card">
+          <div class="dp-cardtitle"><span>Recent calls</span>
+            <!-- MX: action button ACT_Run_DeleteAll (confirmation) -->
+            <button class="btn btn-sm btn-danger" id="btnClearHist">Clear history</button>
+          </div>
+          <!-- MX: Data grid 2 on Run, sorted Started desc, page size 20, filters on Method/Status/Path.
+               On row click: open pop-up Run_Detail. Status column = Badge with class from StatusGroup -->
+          <div class="widget-datagrid">
+            <div class="table" role="grid">
+              <div class="table-content dp-histcols" id="histGrid"></div>
+            </div>
+          </div>
+          <p class="dp-muted" id="histEmpty" style="margin:12px 0 0">No calls yet. Send something from the Console.</p>
+        </div>
+      </div>
+
+      <!-- ================================ CONNECTIONS ================================ -->
+      <div class="mx-tabcontainer-pane tab-pane" id="tab-connections">
+        <div class="row dp-conn">
+          <div class="col-md-4">
+            <div class="dp-card">
+              <div class="dp-cardtitle"><span>Connections</span>
+                <!-- MX: action button ACT_Connection_New -->
+                <button class="btn btn-sm" id="btnNewConn">New</button>
+              </div>
+              <!-- MX: list view on Connection, sorted Name. Item: Text Name + Badge "Active" (visible if IsActive) + Text GatewayBaseUrl. On click: select -->
+              <div class="mx-listview" id="connList"><ul></ul></div>
+            </div>
+          </div>
+          <div class="col-md-8">
+            <!-- MX: data view on the selected Connection, form orientation VERTICAL, inside a layout grid (2 columns of text boxes) -->
+            <div class="dp-card" id="connForm"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================ MOCK SERVER ================================ -->
+      <!-- MX: tab visible only when the active connection has IsMock = true -->
+      <div class="mx-tabcontainer-pane tab-pane" id="tab-mock">
+        <div class="dp-note">These buttons talk to the mock server's own control endpoints (<span class="dp-mono">/__mock/…</span>) at <span class="dp-mono" id="mockRoot"></span>. They do nothing on a real Darwin.</div>
+        <div class="row">
+          <div class="col-md-6">
+            <!-- MX: data view on non-persistent MockControl (DS_MockControl reads GET /__mock/health). Container dp-card -->
+            <div class="dp-card">
+              <div class="dp-cardtitle"><span>Behaviour</span></div>
+              <div class="form-group">
+                <label class="control-label">Ticket checking</label>
+                <!-- MX: radio buttons on MockControl/AuthMode (Off / Lenient / Strict), horizontal, class dp-segmented. On change: ACT_Mock_SetConfig -->
+                <div class="mx-radiobuttons inline dp-segmented">
+                  <div class="radio"><input type="radio" name="am" id="amOff" value="off"><label for="amOff">Off</label></div>
+                  <div class="radio"><input type="radio" name="am" id="amLen" value="lenient"><label for="amLen">Lenient</label></div>
+                  <div class="radio"><input type="radio" name="am" id="amStr" value="strict" checked><label for="amStr">Strict</label></div>
+                </div>
+              </div>
+              <div class="dp-inline">
+                <div class="form-group"><label class="control-label">Delay every answer (ms)</label><input class="form-control" style="width:140px" value="0"></div>
+                <!-- MX: action buttons ACT_Mock_SetConfig / ACT_Mock_ExpireTickets -->
+                <button class="btn" data-toast="Delay applied">Apply</button>
+                <button class="btn" data-toast="All tickets and tokens expired">Expire all tickets</button>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="dp-card">
+              <div class="dp-cardtitle"><span>Make calls fail</span></div>
+              <!-- MX: text boxes on MockControl (FailStatus, FailCount, FailMatch) + button ACT_Mock_Fail -->
+              <div class="dp-inline">
+                <div class="form-group"><label class="control-label">Status</label><input class="form-control" style="width:90px" value="503"></div>
+                <div class="form-group"><label class="control-label">Next calls</label><input class="form-control" style="width:90px" value="1"></div>
+                <div class="form-group" style="flex:1;min-width:140px"><label class="control-label">Path contains</label><input class="form-control" value="/nodes"></div>
+                <button class="btn" data-toast="The next matching call answers 503">Arm</button>
+              </div>
+              <div class="dp-inline" style="margin-top:16px">
+                <!-- MX: action button ACT_Mock_Reset with confirmation -->
+                <button class="btn btn-danger" data-toast="Mock data reset to the seed (root 2000)">Reset mock data</button>
+                <span class="dp-muted">Back to the seed folders, documents, users and categories.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="dp-card">
+          <div class="dp-cardtitle"><span>What the mock received</span>
+            <!-- MX: action button ACT_Mock_LoadRequests (GET /__mock/requests -> non-persistent MockRequest list) -->
+            <button class="btn btn-sm" id="btnMockRefresh">Refresh</button>
+          </div>
+          <!-- MX: Data grid 2 on non-persistent MockRequest (data source microflow) -->
+          <div class="widget-datagrid"><div class="table"><div class="table-content dp-mockcols" id="mockGrid"></div></div></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+</main>
+
+<!-- MX: pop-up page DarwinPlayground.Run_Detail (no fixed height; only .region-content scrolls) -->
+<div class="mock-modal-backdrop" id="runModal" hidden>
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header"><button class="close" data-close>&times;</button><h4 id="runModalTitle">Call</h4></div>
+    <div class="modal-body" id="runModalBody"></div>
+    <div class="modal-footer">
+      <!-- MX: ACT_Run_OpenInConsole loads the run's request back into its variation -->
+      <button class="btn" id="runModalOpen">Open in console</button>
+      <button class="btn btn-primary" data-close>Close</button>
+    </div>
+  </div></div>
+</div>
+
+<!-- MX: pop-up DarwinPlayground.Scenario_SaveAs (text box Name, vertical form) -->
+<div class="mock-modal-backdrop" id="saveModal" hidden>
+  <div class="modal-dialog" style="max-width:460px"><div class="modal-content">
+    <div class="modal-header"><button class="close" data-close>&times;</button><h4>Save variation</h4></div>
+    <div class="modal-body">
+      <div class="form-group"><label class="control-label">Name</label><input class="form-control" id="saveName"></div>
+      <p class="dp-muted" style="margin:0">Saves the current values, sign-in choice and options as a new variation of this operation.</p>
+    </div>
+    <div class="modal-footer"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="saveOk">Save</button></div>
+  </div></div>
+</div>
+
+<script>
+/* ===== MOCK ONLY: fake data and behaviour. In Mendix these are entities, microflows and two Java actions. ===== */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const connections = [
+  { name: 'Local mock', active: true, isMock: true, darwinBase: 'http://localhost:9191', gateway: 'http://localhost:9191/gateway/INT-DARWIN-PP-DOCMGMREST/1.0',
+    otds: 'http://localhost:9191/otdsws/rest/authentication/headers', igam: 'http://localhost:9191/igam/token', scope: 'darwin', igamMode: 'Client credentials',
+    clientCred: '••••••••••••', saName: 'svc_mendix', saPass: '••••••••', timeout: 60, mockRoot: 'http://localhost:9191' },
+  { name: 'Darwin UAT', active: false, isMock: false, darwinBase: 'https://darwin-uat.example.org', gateway: 'https://gateway-uat.example.org/gateway/INT-DARWIN-PP-DOCMGMREST/1.0',
+    otds: 'https://darwin-login-uat.example.org/otdsws/rest/authentication/headers', igam: 'https://igam-uat.example.org/igam-oauth/oauth2/token', scope: 'EXDI_API_OAUTH_ResourceServer.darwin', igamMode: 'Certificate (JWT)',
+    clientCred: '', saName: '', saPass: '', timeout: 120, mockRoot: '' },
+];
+let connSel = 0;
+
+const P = (name, loc, type, value, req = false, on = true) => ({ name, loc, type, value, req, on });
+const ops = [
+  { m: 'POST', path: '/v1/auth', area: 'auth', sum: 'Authenticate user', desc: 'Signs in with a user name and password and answers an OTCS ticket. Use the ticket in the OTCSTicket header of later calls.',
+    vars: { 'Service account': [P('username', 'Form', 'string', 'svc_mendix', true), P('password', 'Form', 'password', '••••••••', true), P('domain', 'Form', 'string', '', false, false)],
+            'Wrong password (401)': [P('username', 'Form', 'string', 'svc_mendix', true), P('password', 'Form', 'password', 'wrong', true)] } },
+  { m: 'GET', path: '/v2/nodes/{id}', area: 'nodes', sum: 'Get node info', desc: 'Returns the properties of a node (folder, document, …) and, with expand/fields, related data.',
+    vars: { 'Root folder (2000)': [P('id', 'Path', 'integer', '2000', true), P('fields', 'Query', 'string', 'properties', false, false), P('expand', 'Query', 'string', '', false, false)],
+            'Unknown id (404)': [P('id', 'Path', 'integer', '999999', true)] } },
+  { m: 'GET', path: '/v2/nodes/{id}/nodes', area: 'nodes', sum: 'Get subnodes', desc: 'Lists the children of a container with paging, sorting and filters on name and type.',
+    vars: { 'First page': [P('id', 'Path', 'integer', '2000', true), P('limit', 'Query', 'integer', '10'), P('page', 'Query', 'integer', '1'), P('sort', 'Query', 'string', 'asc_name'), P('where_name', 'Query', 'string', '', false, false), P('where_type', 'Query', 'integer', '', false, false)],
+            'Paging test, page 3 newest first': [P('id', 'Path', 'integer', '2008', true), P('limit', 'Query', 'integer', '25'), P('page', 'Query', 'integer', '3'), P('sort', 'Query', 'string', 'desc_create_date')],
+            'Only folders named Q1': [P('id', 'Path', 'integer', '2002', true), P('where_name', 'Query', 'string', 'Q1'), P('where_type', 'Query', 'integer', '0')] } },
+  { m: 'POST', path: '/v2/nodes', area: 'nodes', sum: 'Create folder (body = JSON)', desc: 'Creates a node. Content Server expects one form field "body" holding the JSON. Required: type, parent_id, name.',
+    vars: { 'New folder in Contracts': [P('body', 'Form', 'JSON', '{\n  "type": 0,\n  "parent_id": 2001,\n  "name": "Playground folder"\n}', true)],
+            'Duplicate name (400)': [P('body', 'Form', 'JSON', '{\n  "type": 0,\n  "parent_id": 2000,\n  "name": "Contracts"\n}', true)],
+            'Folder with category 9001': [P('body', 'Form', 'JSON', '{\n  "type": 0,\n  "parent_id": 2001,\n  "name": "Contract C-100",\n  "roles": { "categories": { "9001": { "9001_2": "C-100", "9001_5": "Draft" } } }\n}', true)] } },
+  { m: 'POST', path: '/v2/nodes', area: 'nodes', sum: 'Upload document (multipart)', desc: 'Creates a document: multipart/form-data with type 144, parent_id, name and the file part.',
+    vars: { 'Upload into Invoices': [P('type', 'Form', 'integer', '144', true), P('parent_id', 'Form', 'integer', '2005', true), P('name', 'Form', 'string', 'invoice-0042.pdf', true), P('file', 'File', 'file', 'invoice-0042.pdf · 84 KB', true)] } },
+  { m: 'PUT', path: '/v2/nodes/{id}', area: 'nodes', sum: 'Update node (rename / move)', desc: 'Changes name, description or parent_id (move) of a node.',
+    vars: { 'Rename': [P('id', 'Path', 'integer', '2013', true), P('name', 'Form', 'string', 'Playground folder (renamed)'), P('description', 'Form', 'string', '', false, false), P('parent_id', 'Form', 'integer', '', false, false)] } },
+  { m: 'DELETE', path: '/v2/nodes/{id}', area: 'nodes', sum: 'Delete node', desc: 'Moves the node to the recycle bin.',
+    vars: { 'Delete playground folder': [P('id', 'Path', 'integer', '2013', true)] } },
+  { m: 'GET', path: '/v2/nodes/{id}/content', area: 'content', sum: 'Download content', desc: 'Downloads the latest version of a document. The answer is the file itself.',
+    vars: { 'Welcome.txt': [P('id', 'Path', 'integer', '2007', true), P('action', 'Query', 'string', 'download', false, false)] } },
+  { m: 'POST', path: '/v2/search', area: 'search', sum: 'Search', desc: 'Full-text and metadata search (OTName:, OTSubType:, wildcards, AND/OR).',
+    vars: { 'Name starts with Contract': [P('where', 'Form', 'string', 'OTName:Contract*', true), P('limit', 'Form', 'integer', '10'), P('lookfor', 'Form', 'string', 'complexquery', false, false)] } },
+];
+let opSel = 1, varSel = 'Root folder (2000)';
+const history = [];
+
+/* ---------- fake answers ---------- */
+function answer(op, v, auth) {
+  const t = Math.round(40 + Math.random() * 180);
+  if (auth === 'none' && op.path !== '/v1/auth') return { status: 401, text: 'Unauthorized', ms: t, body: { error: 'OTDSTicket header is missing' } };
+  if (/404/.test(v)) return { status: 404, text: 'Not Found', ms: t, body: { error: 'Could not find node 999999.' } };
+  if (/400/.test(v)) return { status: 400, text: 'Bad Request', ms: t, body: { error: "An item with the name 'Contracts' already exists." } };
+  if (/401/.test(v)) return { status: 401, text: 'Unauthorized', ms: t, body: { error: 'Invalid username/password specified.' } };
+  const node = (id, name, type = 0, extra = {}) => ({ data: { properties: Object.assign({ id, name, type, type_name: ({ 0: 'Folder', 141: 'Enterprise Workspace', 144: 'Document' })[type], parent_id: 2000, create_date: '2026-11-12T09:14:02', modify_date: '2026-12-03T16:31:40' }, extra) } });
+  switch (op.path + ' ' + op.m + ' ' + op.sum) {
+    case '/v1/auth POST Authenticate user': return { status: 200, text: 'OK', ms: t, body: { ticket: 'mock-otcs-7f3c9a1e6b2d4c8f9e0a1b2c3d4e5f60' } };
+    case '/v2/nodes/{id} GET Get node info': return { status: 200, text: 'OK', ms: t, body: { links: {}, results: node(2000, 'Enterprise Workspace', 141) } };
+    case '/v2/nodes/{id}/nodes GET Get subnodes': {
+      const names = /Q1/.test(v) ? ['Q1'] : /Paging/.test(v) ? ['Doc 025.txt', 'Doc 024.txt', 'Doc 023.txt'] : ['Archive', 'Contracts', 'Invoices', 'Paging test', 'Welcome.txt'];
+      return { status: 200, text: 'OK', ms: t, body: { collection: { paging: { page: /Paging/.test(v) ? 3 : 1, limit: /Paging/.test(v) ? 25 : 10, total_count: /Paging/.test(v) ? 75 : names.length, page_total: /Paging/.test(v) ? 3 : 1 } },
+        results: names.map((n, i) => node(2001 + i, n, /\.txt$/.test(n) ? 144 : 0)) } };
+    }
+    case '/v2/nodes POST Create folder (body = JSON)': return { status: 200, text: 'OK', ms: t, body: { results: node(2013, /C-100/.test(v) ? 'Contract C-100' : 'Playground folder', 0, { parent_id: 2001 }) } };
+    case '/v2/nodes POST Upload document (multipart)': return { status: 200, text: 'OK', ms: t + 220, body: { results: node(2014, 'invoice-0042.pdf', 144, { parent_id: 2005, size: 86016, mime_type: 'application/pdf' }) } };
+    case '/v2/nodes/{id} PUT Update node (rename / move)': return { status: 200, text: 'OK', ms: t, body: { results: node(2013, 'Playground folder (renamed)', 0, { parent_id: 2001 }) } };
+    case '/v2/nodes/{id} DELETE Delete node': return { status: 200, text: 'OK', ms: t, body: { results: {} } };
+    case '/v2/nodes/{id}/content GET Download content': return { status: 200, text: 'OK', ms: t, file: 'Welcome.txt', size: '1.2 KB', ctype: 'text/plain' };
+    case '/v2/search POST Search': return { status: 200, text: 'OK', ms: t + 90, body: { collection: { paging: { page: 1, limit: 10, total_count: 2 } }, results: [node(2001, 'Contracts'), node(2004, 'Contracts/Master Agreement.txt', 144)] } };
+  }
+  return { status: 200, text: 'OK', ms: t, body: {} };
+}
+
+function prettyJson(o) {
+  return esc(JSON.stringify(o, null, 2))
+    .replace(/(&quot;[^&]*?&quot;)(\s*:)/g, '<span class="k">$1</span>$2')
+    .replace(/:\s(&quot;.*?&quot;)/g, ': <span class="s">$1</span>')
+    .replace(/:\s(-?\d+(\.\d+)?)/g, ': <span class="n">$1</span>');
+}
+const statusClass = (s) => 'dp-status-' + String(s)[0];
+
+/* ---------- catalog ---------- */
+function renderCatalog() {
+  const q = $('#opSearch').value.toLowerCase(), a = $('#opArea').value;
+  const ul = $('#opList ul'); ul.innerHTML = '';
+  let lastArea = null, shown = 0;
+  ops.forEach((o, i) => {
+    if (a && o.area !== a) return;
+    if (q && !(o.path + ' ' + o.sum).toLowerCase().includes(q)) return;
+    if (o.area !== lastArea) { ul.insertAdjacentHTML('beforeend', `<div class="dp-areahead">${o.area}</div>`); lastArea = o.area; }
+    const li = document.createElement('li');
+    li.className = i === opSel ? 'selected' : '';
+    li.innerHTML = `<span class="widget-badge dp-method dp-m-${o.m.toLowerCase()}">${o.m}</span><span class="dp-oppath">${esc(o.path)}</span><span class="dp-opsum">${esc(o.sum)}</span>`;
+    li.onclick = () => { opSel = i; varSel = Object.keys(o.vars)[0]; renderCatalog(); renderRequest(); renderEmptyResponse(); };
+    ul.appendChild(li); shown++;
+  });
+  $('#opCount').textContent = `${shown} shown · 320 in spec`;
+}
+
+/* ---------- request ---------- */
+function renderRequest() {
+  const o = ops[opSel];
+  $('#reqMethod').className = `widget-badge dp-method dp-m-${o.m.toLowerCase()}`; $('#reqMethod').textContent = o.m;
+  $('#reqPath').textContent = o.path; $('#reqDesc').textContent = o.sum + ' — ' + o.desc;
+  $('#reqVariation').innerHTML = Object.keys(o.vars).map((v) => `<option${v === varSel ? ' selected' : ''}>${esc(v)}</option>`).join('');
+  const params = o.vars[varSel];
+  const groups = ['Path', 'Query', 'Form', 'File', 'Header'];
+  $('#params').innerHTML = groups.filter((g) => params.some((p) => p.loc === g)).map((g) => `
+    <div class="dp-paramgroup">
+      <div class="dp-paramgroup-title">${g === 'Form' ? 'Form body' : g === 'File' ? 'Files (multipart)' : g + ' parameters'}</div>
+      <div class="mx-listview"><ul>${params.map((p, i) => p.loc !== g ? '' : `
+        <li class="dp-param${p.on ? '' : ' off'}" data-i="${i}">
+          <label class="mx-checkbox"><input type="checkbox" ${p.on ? 'checked' : ''} ${p.req ? 'disabled' : ''} data-on="${i}"></label>
+          <div class="dp-pname">${esc(p.name)}${p.req ? '<span class="dp-req">*</span>' : ''}<span class="dp-ptype">${esc(p.type)}</span></div>
+          ${p.type === 'JSON' ? `<textarea class="form-control mx-textarea-input" rows="${p.value.split('\n').length}">${esc(p.value)}</textarea>`
+          : p.type === 'file' ? `<div class="dp-file"><button class="btn btn-sm">Choose file</button><span class="dp-muted">${esc(p.value)}</span></div>`
+          : `<input class="form-control" type="${p.type === 'password' ? 'password' : 'text'}" value="${esc(p.value)}">`}
+        </li>`).join('')}</ul></div>
+    </div>`).join('');
+  $('#params').querySelectorAll('[data-on]').forEach((cb) => cb.onchange = () => { params[cb.dataset.on].on = cb.checked; cb.closest('.dp-param').classList.toggle('off', !cb.checked); });
+}
+
+function requestText(o, params, auth) {
+  const c = connections.find((x) => x.active);
+  let path = o.path; const q = [];
+  params.filter((p) => p.on).forEach((p) => { if (p.loc === 'Path') path = path.replace(`{${p.name}}`, p.value); if (p.loc === 'Query' && p.value) q.push(`${p.name}=${encodeURIComponent(p.value)}`); });
+  if ($('#optSuppress').checked) q.push('suppress_response_codes');
+  const base = o.path === '/v1/auth' ? c.darwinBase + '/api' : c.gateway;
+  const url = base + path + (q.length ? '?' + q.join('&') : '');
+  const hdr = auth === 'otds' ? ['OTDSTicket: OTDS-Mx8c1f2e9a…(masked)', 'Authorization: Bearer eyJhbGciOi…(masked)'] : auth === 'sa' ? ['OTCSTicket: mock-otcs-7f3c…(masked)'] : [];
+  const form = params.filter((p) => p.on && p.loc === 'Form');
+  const file = params.find((p) => p.on && p.loc === 'File');
+  const ctype = file ? 'multipart/form-data; boundary=----dp8f2a' : form.length ? 'application/x-www-form-urlencoded' : '';
+  if (ctype) hdr.push('Content-Type: ' + ctype);
+  const body = form.map((p) => p.type === 'JSON' ? `body=${p.value.replace(/\s+/g, ' ')}` : `${p.name}=${p.value}`).join(file ? '\n' : '&') + (file ? `\nfile=<${file.value}>` : '');
+  const curl = `curl -X ${o.m} "${url}"` + hdr.filter((h) => !(file && /^Content-Type/.test(h))).map((h) => ` \\\n  -H "${h.replace(/"/g, '\\"')}"`).join('')
+    + form.map((p) => ` \\\n  ${file ? '-F' : '--data-urlencode'} '${p.type === 'JSON' ? 'body=' + p.value.replace(/\s+/g, ' ') : p.name + '=' + p.value}'`).join('')
+    + (file ? ` \\\n  -F 'file=@${file.value.split(' ')[0]}'` : '');
+  return { url, hdr, body, curl };
+}
+
+/* ---------- response ---------- */
+function renderEmptyResponse() { $('#respArea').innerHTML = '<div class="dp-empty">Pick a variation and press <b>Send</b>.</div>'; }
+
+function renderResponse(run) {
+  const r = run.res, rq = run.req;
+  const bodyHtml = r.file
+    ? `<div class="dp-empty">Binary answer: <b>${esc(r.file)}</b> (${r.size}, ${r.ctype}) <br><br><button class="btn btn-sm">Download</button></div>`
+    : `<span class="mx-text dp-code">${$('#optPretty').checked ? prettyJson(r.body) : esc(JSON.stringify(r.body))}</span>`;
+  const respHeaders = ['Content-Type: ' + (r.ctype || 'application/json; charset=utf-8'), 'Content-Length: ' + (r.size || JSON.stringify(r.body).length), 'Date: Thu, 03 Dec 2026 16:41:07 GMT', 'X-Mock: darwin-mock-server'].join('\n');
+  $('#respArea').innerHTML = `
+    <div class="dp-resphead">
+      <span class="widget-badge ${statusClass(r.status)}">${r.status} ${r.text}</span>
+      <span class="dp-meta">${r.ms} ms</span><span class="dp-meta">${r.size || (JSON.stringify(r.body).length + ' B')}</span>
+      <span class="dp-spacer"></span><span class="dp-meta">${esc(run.time)} · ${esc(run.conn)}</span>
+    </div>
+    <!-- MX: Tab container class dp-resptabs; each pane a Text widget (class dp-code) on a Run attribute -->
+    <div class="mx-tabcontainer dp-resptabs">
+      <ul class="nav nav-tabs"><li class="active"><a href="#" data-rt="b">Body</a></li><li><a href="#" data-rt="h">Headers</a></li><li><a href="#" data-rt="r">Request</a></li><li><a href="#" data-rt="c">curl</a></li></ul>
+      <div class="tab-pane active" data-rp="b">${bodyHtml}</div>
+      <div class="tab-pane" data-rp="h"><span class="mx-text dp-code">${esc(respHeaders)}</span></div>
+      <div class="tab-pane" data-rp="r"><span class="mx-text dp-code">${esc(run.op.m + ' ' + rq.url + '\n' + rq.hdr.join('\n') + (rq.body ? '\n\n' + rq.body : ''))}</span></div>
+      <div class="tab-pane" data-rp="c"><span class="mx-text dp-code">${esc(rq.curl)}</span></div>
+    </div>`;
+  $('#respArea').querySelectorAll('[data-rt]').forEach((a) => a.onclick = (e) => {
+    e.preventDefault();
+    $('#respArea').querySelectorAll('.dp-resptabs li').forEach((li) => li.classList.toggle('active', li.contains(a)));
+    $('#respArea').querySelectorAll('[data-rp]').forEach((p) => p.classList.toggle('active', p.dataset.rp === a.dataset.rt));
+  });
+}
+
+$('#btnSend').onclick = () => {
+  const o = ops[opSel], auth = $('#reqAuth').value, params = o.vars[varSel];
+  $('#btnSend').disabled = true;
+  $('#respArea').innerHTML = '<div class="dp-empty"><span class="dp-spin"></span>&nbsp; Sending…</div>';
+  setTimeout(() => {
+    const res = answer(o, varSel, auth);
+    const run = { op: o, variation: varSel, res, req: requestText(o, params, auth), time: new Date().toLocaleTimeString(), conn: connections.find((c) => c.active).name };
+    history.unshift(run); renderResponse(run); renderHistory(); renderMock(); $('#btnSend').disabled = false;
+  }, 350 + Math.random() * 300);
+};
+
+/* ---------- history ---------- */
+function renderHistory() {
+  const g = $('#histGrid');
+  g.innerHTML = ['Time', 'Method', 'Path', 'Status', 'ms', 'Connection', 'Variation'].map((h) => `<div class="th">${h}</div>`).join('')
+    + history.map((r, i) => `<div class="tr clickable" data-h="${i}">
+        <div class="td">${esc(r.time)}</div><div class="td"><span class="widget-badge dp-method dp-m-${r.op.m.toLowerCase()}">${r.op.m}</span></div>
+        <div class="td dp-mono" style="overflow-wrap:anywhere">${esc(r.req.url.replace(/^https?:\/\/[^/]+/, ''))}</div>
+        <div class="td"><span class="widget-badge ${statusClass(r.res.status)}">${r.res.status}</span></div><div class="td">${r.res.ms}</div>
+        <div class="td">${esc(r.conn)}</div><div class="td">${esc(r.variation)}</div></div>`).join('');
+  $('#histEmpty').hidden = history.length > 0;
+  g.querySelectorAll('[data-h]').forEach((row) => row.onclick = () => openRun(history[row.dataset.h]));
+}
+function openRun(r) {
+  $('#runModalTitle').textContent = `${r.op.m} ${r.op.path} — ${r.res.status} ${r.res.text}`;
+  $('#runModalBody').innerHTML = `
+    <div class="dp-section">Request</div><span class="mx-text dp-code">${esc(r.op.m + ' ' + r.req.url + '\n' + r.req.hdr.join('\n') + (r.req.body ? '\n\n' + r.req.body : ''))}</span>
+    <div class="dp-section" style="margin-top:16px">Response · ${r.res.ms} ms</div>
+    ${r.res.file ? `<p>Binary answer ${esc(r.res.file)} (${r.res.size}) <button class="btn btn-sm">Download</button></p>` : `<span class="mx-text dp-code">${prettyJson(r.res.body)}</span>`}`;
+  $('#runModal').hidden = false;
+  $('#runModalOpen').onclick = () => { opSel = ops.indexOf(r.op); varSel = r.variation; showTab('console'); renderCatalog(); renderRequest(); renderResponse(r); $('#runModal').hidden = true; };
+}
+$('#btnClearHist').onclick = () => { if (confirm('Delete all recorded calls?')) { history.length = 0; renderHistory(); } };
+
+/* ---------- connections ---------- */
+function renderConnections() {
+  $('#connList ul').innerHTML = connections.map((c, i) => `<li class="${i === connSel ? 'selected' : ''}" data-c="${i}">
+      <div class="dp-connname"><span>${esc(c.name)}</span>${c.active ? '<span class="widget-badge dp-status-2">Active</span>' : ''}</div>
+      <div class="dp-connurl">${esc(c.gateway)}</div></li>`).join('');
+  $('#connList').querySelectorAll('[data-c]').forEach((li) => li.onclick = () => { connSel = +li.dataset.c; renderConnections(); });
+  const c = connections[connSel];
+  const tb = (label, val, type = 'text', hint = '') => `<div class="form-group"><label class="control-label">${label}</label><input class="form-control dp-mono" type="${type}" value="${esc(val)}">${hint ? `<span class="dp-muted">${hint}</span>` : ''}</div>`;
+  $('#connForm').innerHTML = `
+    <div class="dp-cardtitle"><span>${esc(c.name)}</span>
+      <span class="dp-actions">
+        <!-- MX: action buttons ACT_Connection_SetActive / ACT_Connection_Delete / ACT_Connection_Save -->
+        ${c.active ? '' : '<button class="btn btn-sm" id="btnSetActive">Use this connection</button>'}
+        <button class="btn btn-sm btn-danger">Delete</button><button class="btn btn-sm btn-primary" data-toast="Saved. The next call uses these values.">Save</button>
+      </span></div>
+    <div class="dp-section">General</div>
+    <div class="row"><div class="col-md-6">${tb('Name', c.name)}</div><div class="col-md-6">${tb('Timeout (seconds)', c.timeout)}</div></div>
+    <label class="mx-checkbox" style="margin-bottom:14px"><input type="checkbox" ${c.isMock ? 'checked' : ''}> This is the local mock server (shows the Mock server tab)</label>
+    <div class="dp-section">Addresses</div>
+    ${tb('Gateway base URL', c.gateway, 'text', 'Every /v1 and /v2 call goes here.')}
+    ${tb('Darwin base URL', c.darwinBase, 'text', 'Service-account sign-in: POST {this}/api/v1/auth')}
+    ${tb('OTDS ticket URL', c.otds, 'text', 'Fetched by the browser with the user\'s cookies.')}
+    ${tb('IGAM token URL', c.igam)}
+    ${c.isMock ? tb('Mock server root', c.mockRoot) : ''}
+    <div class="dp-section">IGAM token</div>
+    <div class="row"><div class="col-md-6"><div class="form-group"><label class="control-label">Get token by</label><select class="form-control"><option${c.igamMode === 'Client credentials' ? ' selected' : ''}>Client credentials</option><option${c.igamMode !== 'Client credentials' ? ' selected' : ''}>Certificate (JWT)</option></select></div></div>
+      <div class="col-md-6">${tb('Scope', c.scope)}</div></div>
+    ${c.igamMode === 'Client credentials' ? tb('Client credentials (Base64)', c.clientCred, 'password') : `<div class="row"><div class="col-md-6">${tb('Client ID', '')}</div><div class="col-md-6">${tb('Audience', '')}</div></div><div class="form-group"><label class="control-label">Private key (PEM)</label><textarea class="form-control dp-mono" rows="3" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></div>`}
+    <div class="dp-section">Service account</div>
+    <div class="row"><div class="col-md-6">${tb('User name', c.saName)}</div><div class="col-md-6">${tb('Password', c.saPass, 'password')}</div></div>
+    <div class="dp-section">Sign-in check</div>
+    <!-- MX: button ACT_Connection_TestSignIn (nanoflow: OTDS ticket in the browser, then IGAM + service account on the server); results = list view on non-persistent SignInStep -->
+    <button class="btn" id="btnTest">Test sign-in</button>
+    <div class="dp-signin" id="signin" style="margin-top:12px"></div>`;
+  const sa = $('#btnSetActive'); if (sa) sa.onclick = () => { connections.forEach((x, i) => x.active = i === connSel); fillHeader(); renderConnections(); };
+  $('#btnTest').onclick = () => {
+    $('#signin').innerHTML = '<span class="dp-muted"><span class="dp-spin"></span>&nbsp; Signing in…</span>';
+    setTimeout(() => {
+      const ok = c.isMock;
+      const row = (step, good, info) => `<div>${step}</div><div><span class="widget-badge ${good ? 'dp-status-2' : 'dp-status-5'}">${good ? 'OK' : 'Failed'}</span></div><div class="dp-mono">${esc(info)}</div>`;
+      $('#signin').innerHTML = row('OTDS ticket', ok, ok ? 'OTDS-Mx8c1f2e9a… (64 chars), from the browser' : 'No answer from ' + c.otds + ' (CORS or not signed in)')
+        + row('IGAM token', ok, ok ? 'eyJhbGciOi… expires 17:41 (60 min)' : 'Skipped: no OTDS ticket')
+        + row('Service account', ok, ok ? 'mock-otcs-7f3c… via POST /api/v1/auth' : 'No user name set');
+    }, 700);
+  };
+  bindToasts($('#connForm'));
+}
+
+/* ---------- mock server ---------- */
+function renderMock() {
+  $('#mockRoot').textContent = (connections.find((c) => c.active).mockRoot) || '–';
+  const rows = history.slice(0, 8).map((r) => ({ t: r.time, m: r.op.m, p: r.req.url.replace(/^https?:\/\/[^/]+/, ''), s: r.res.status, a: $('#reqAuth').value === 'none' ? 'none' : 'ticket + bearer' }));
+  if (!rows.length) rows.push({ t: '16:31:02', m: 'GET', p: '/otdsws/rest/authentication/headers', s: 200, a: '–' }, { t: '16:31:02', m: 'POST', p: '/igam/token', s: 200, a: '–' });
+  $('#mockGrid').innerHTML = ['Time', 'Method', 'Path', 'Status', 'Auth'].map((h) => `<div class="th">${h}</div>`).join('')
+    + rows.map((r) => `<div class="tr"><div class="td">${r.t}</div><div class="td"><span class="widget-badge dp-method dp-m-${r.m.toLowerCase()}">${r.m}</span></div><div class="td dp-mono" style="overflow-wrap:anywhere">${esc(r.p)}</div><div class="td"><span class="widget-badge ${statusClass(r.s)}">${r.s}</span></div><div class="td">${r.a}</div></div>`).join('');
+}
+$('#btnMockRefresh').onclick = renderMock;
+
+/* ---------- shell ---------- */
+function showTab(name) {
+  document.querySelectorAll('.dp-tabs > .nav-tabs > li').forEach((li) => li.classList.toggle('active', li.querySelector('a').dataset.tab === name));
+  document.querySelectorAll('.dp-tabs > .tab-content > .tab-pane').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
+}
+document.querySelectorAll('.dp-tabs > .nav-tabs a').forEach((a) => a.onclick = (e) => { e.preventDefault(); showTab(a.dataset.tab); });
+function fillHeader() {
+  $('#hdrConn').innerHTML = connections.map((c, i) => `<option value="${i}"${c.active ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+  const act = connections.find((c) => c.active);
+  $('#hdrState').textContent = act.isMock ? 'Signed in' : 'Not signed in'; $('#hdrState').className = 'widget-badge ' + (act.isMock ? 'dp-status-2' : 'dp-status-info');
+  $('#mockTabLi').hidden = !act.isMock; renderMock();
+}
+$('#hdrConn').onchange = () => { connections.forEach((c, i) => c.active = i === +$('#hdrConn').value); fillHeader(); renderConnections(); };
+$('#reqVariation').onchange = () => { varSel = $('#reqVariation').value; renderRequest(); renderEmptyResponse(); };
+$('#opSearch').oninput = renderCatalog; $('#opArea').onchange = renderCatalog;
+$('#opArea').innerHTML += [...new Set(ops.map((o) => o.area))].map((a) => `<option>${a}</option>`).join('');
+$('#btnSave').onclick = () => { $('#saveName').value = varSel + ' (copy)'; $('#saveModal').hidden = false; $('#saveName').focus(); };
+$('#saveOk').onclick = () => { const o = ops[opSel], n = $('#saveName').value.trim() || 'Variation'; o.vars[n] = o.vars[varSel].map((p) => Object.assign({}, p)); varSel = n; renderRequest(); $('#saveModal').hidden = true; };
+document.querySelectorAll('[data-close]').forEach((b) => b.onclick = () => b.closest('.mock-modal-backdrop').hidden = true);
+function bindToasts(root) { root.querySelectorAll('[data-toast]').forEach((b) => b.onclick = () => { const t = b.textContent; b.textContent = '✓ ' + b.dataset.toast; setTimeout(() => b.textContent = t, 1800); }); }
+bindToasts(document);
+
+fillHeader(); renderCatalog(); renderRequest(); renderConnections(); renderHistory();
+</script>
+</body>
+</html>

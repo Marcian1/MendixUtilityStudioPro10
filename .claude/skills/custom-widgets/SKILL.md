@@ -146,7 +146,7 @@ If a widget you have installed is not found, extract its definition:
 mxcli widget init -p app.mpr
 ```
 
-The keyword is the widget id's last segment; a **native** widget (`com.mendix.widget.native.*`) is prefixed `native` (`nativeimage`, `nativebadge`).
+The keyword is the widget id's last segment; a **native** widget (`com.mendix.widget.native.*`) is prefixed `native` (`nativeimage`, `nativebadge`). Native widgets' required settings, platform, slots and own `editable`: [reference/native-widgets.md](reference/native-widgets.md).
 A project definition never takes a built-in keyword (`image`, `radiobuttons`, …) for another widget id: it warns and stays `pluggablewidget '<id>'`; delete a stale native `image.def.json` / `radiobuttons.def.json` and re-run `widget init` (mendixlabs/mxcli#1463).
 
 ## Built-in Pluggable Widgets
@@ -326,8 +326,8 @@ MDL032).
 **CE0463 "update this widget" is EXPECTED after generating charts.** mxcli writes
 the WidgetType from an embedded 11.6 baseline; the installed Charts.mpk is a
 different version, so Studio Pro/mxbuild flags drift. Clear it with **`mxcli fix
-widgets`** (keeps your storage format); `docker check` only normalizes a temp copy,
-so check the stored project with `--no-update-widgets`. The whole
+widgets`** (keeps your storage format); `docker check` labels each one it fixes as a
+*stale widget definition* (one that *persists after update-widgets* is not drift). The whole
 `mdl-examples/doctype-tests/34-chart-widget-examples.mdl` builds **0 errors** after.
 **Do NOT run bare `mx update-widgets` on an MPRv2 project** (an `mprcontents/`-folder
 project — what `mxcli new` creates): it converts the project to single-file v1 and

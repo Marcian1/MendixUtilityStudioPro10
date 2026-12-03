@@ -11,11 +11,11 @@ description: "Provision a Mendix project in a repo that has none — interview, 
 | lines | section |
 |---|---|
 | 23-43 | When to Use This Skill |
-| 44-130 | Step 0 — interview, and WAIT for the answers |
-| 131-263 | Provision |
-| 264-333 | If this is a solution (several apps in one repo) |
-| 334-391 | Then propose the model — do not build it yet |
-| 392-455 | After bootstrap — the inner loop |
+| 44-134 | Step 0 — interview, and WAIT for the answers |
+| 135-273 | Provision |
+| 274-344 | If this is a solution (several apps in one repo) |
+| 345-404 | Then propose the model — do not build it yet |
+| 405-473 | After bootstrap — the inner loop |
 
 <!-- /skill-index -->
 # Bootstrap a Mendix App in an Empty Repo
@@ -104,7 +104,11 @@ ls ~/.mxcli/mxbuild/ 2>/dev/null | sort -V | tail -1   # e.g. 11.13.0, or empty
 ```
 
 If that names a version, use it and say so in one line ("using 11.13.0, already cached
-in this environment"). If the user asked for a specific version, they win — check it on
+in this environment"). **Except an 11.14.x:** its `mxbuild --serve` fails every build
+after the first (its own bundler config is gone), so `run --local --watch` rebuilds
+through a serve restart per change (~30 s instead of ~3 s); 11.15.0 is measured to
+fix that failure (ako/mxcli#606). Take the
+newest version on the CDN instead and say why in one line. If the user asked for a specific version, they win — check it on
 the CDN as below and accept the download.
 
 **Otherwise take the newest version on the CDN.** Everything mxcli does starts with
@@ -214,21 +218,27 @@ drop the `./` if it came pre-installed on `PATH`.
 8. **Boot and verify:** `./mxcli run --local --watch --detach -p <AppName>.mpr` returns
    once the app answers (or prints why the boot failed, exit 1) — report its one line.
    Manage it with `./mxcli run status|wait|stop`, never `nohup`, poll loops or `pkill`.
-9. **Take the quality baseline** — run the two gates that score the project, on the
-   blank app, before any of your own work is in it:
+9. **Take the quality baseline** — on the blank app, before any of your own work is
+   in it, record what the template ships with and score it:
 
    ```bash
-   ./mxcli lint -p <AppName>.mpr
+   ./mxcli verify -p <AppName>.mpr --update-baseline   # lint + mx check baselines
    ./mxcli report -p <AppName>.mpr --format markdown
    ```
 
-   Report the warning count and the six category scores, and put them in
-   `FINDINGS.md` with the date. This is the only moment the numbers mean "what the
+   `verify --update-baseline` writes `verify-baseline/` next to the `.mpr`. **Commit
+   it** — it is what every later `verify` compares against, and a fresh clone or a
+   reaped session without it reports every finding as new. The project's `CLAUDE.md`
+   lists `verify` as a gate only once `verify-baseline/` exists (until then it lists
+   `lint` and `docker check`, which `verify` replaces), so regenerate it now with
+   `./mxcli init --sync-skills .`; the session hook would only do it at the next start. Report the warning count
+   and the six category scores, and put them in `FINDINGS.md` with the date. This is the only moment the numbers mean "what the
    template ships with" — afterwards every figure is yours plus the template's, and
    there is nothing to subtract. A blank app is **not** expected to score zero
    warnings; knowing which ones it starts with is what stops you chasing them later.
-   Read `.ai-context/skills/assess-quality/SKILL.md` before interpreting the report —
-   it covers what each category means and which findings are worth acting on.
+   Read `.ai-context/skills/report-quality/SKILL.md` before interpreting the report —
+   it covers how the score is computed, what it leaves out, and how to accept a
+   finding that is intended.
 10. **(Optional) browser preview from a cloud session:**
     `./mxcli run --hub https://hub.mxcli.org -p <AppName>.mpr`, and report the preview
     URL it prints. Needs `MXCLI_HUB_KEY` on the environment; without it, continue as a
@@ -269,9 +279,10 @@ with these deltas:
 - **Layout.** One subfolder per app, nothing at the repo root but `README.md`,
   `FINDINGS.md` and `.claude/`. Run `mxcli new <AppName> --version <version> --theme
   <theme>` once per app and leave each where it lands; do not move anything up.
-- **Ports.** Every app defaults to 8080/8090/6543 and they will collide. Give the
-  first app the defaults and the second `--app-port 8180 --admin-port 8190
-  --serve-port 6643`. Avoid 8081/8091/6544 — `mxcli test --local` uses those.
+- **Ports.** Every app defaults to 8080/8090 and they will collide. Give the
+  first app the defaults and the second `--app-port 8180 --admin-port 8190`. The
+  serve port needs no flag: unset, a run keeps 6543 when it can and takes a free
+  port when another run holds it. Avoid 8081/8091 — `mxcli test --local` uses those.
 - **Give each app its own hostname**, not just its own port. Cookies are keyed on
   host name and **ignore the port**, so two apps on `localhost:8080` and
   `localhost:8180` share one cookie jar: logging into one can silently replace the
@@ -363,7 +374,9 @@ flags it. The cost lands later, on someone else.
   `GROUP BY`, `SUM`/`COUNT` — returning rows a page binds to directly. The microflow
   version pulls every object into memory to produce one number, and it gets slower
   exactly as the app succeeds, which is the worst possible failure curve. Needs
-  **Mendix 10.18+** (`list features` confirms it). `create view entity Mod.Name (…)
+  **Mendix 10.21+** for mxcli to write one (view entities are 10.18, but the source
+  document mxcli writes is 10.21; `list features` and `mxcli syntax view-entity`
+  print the floor from the registry). `create view entity Mod.Name (…)
   as ( select … )` — see `mxcli syntax view-entity` for the shape, its `oql` and
   `association` subtopics for the rules that bite (every column needs an `AS`
   alias; `ORDER BY` needs a `LIMIT`; selecting an id under an alias makes an
@@ -407,12 +420,17 @@ not a single statement and not a file write. Iterate with `exec` until the scrip
 right, then run the gates once over the result. The whole list after every edit costs
 ~55s and five calls each time and proves nothing the one run at the end does not.
 
+The list below is the one a project with recorded baselines gets. Until step 9 has
+recorded them (and in any project that never does), `CLAUDE.md` lists `mxcli lint` (rules,
+~3s) and `mxcli docker check` (mxbuild, ~25s) in place of the one `verify` line: `verify`
+is those two run against the baselines, and without baselines it reports everything
+the project already had as new.
+
 ```bash
 ./mxcli check change.mdl -p <AppName>.mpr --references   # syntax + references (~2s)
 ./mxcli exec change.mdl -p <AppName>.mpr                 # apply
-./mxcli lint -p <AppName>.mpr                            # rules (~3s)
+./mxcli verify -p <AppName>.mpr                          # lint + mx check, new findings only (~10s)
 ./mxcli report -p <AppName>.mpr                          # scored quality report
-./mxcli docker check -p <AppName>.mpr                    # mxbuild, the slow one (~25s)
 ./mxcli test tests/ -p <AppName>.mpr --local             # microflow tests (~30s cold, ~2s warm)
 ./mxcli run --local --watch --detach -p <AppName>.mpr    # the app, in the background; then `run wait`
 ```
@@ -421,7 +439,7 @@ Two of them are easy to mistake for optional and are not:
 
 - **`report` is the quality report**, and its six category scores are what the
   baseline in step 9 exists to be compared against. A score that fell is a finding,
-  not a detail. `assess-quality` covers how to read it.
+  not a detail. `report-quality` covers how to read it.
 - **`test` needs a suite to run.** Write the first one with the **first microflow you
   build** — not "later", because later is after the code is written and the expected
   values have stopped being obvious. One `tests/<Slice>.test.mdl` per slice is the

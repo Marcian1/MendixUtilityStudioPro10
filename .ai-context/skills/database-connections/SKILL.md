@@ -11,18 +11,18 @@ description: "Connect a Mendix app to an external database over JDBC with the Ex
 | lines | section |
 |---|---|
 | 30-32 | Purpose |
-| 33-49 | When to Use This Skill |
-| 50-84 | Prerequisites |
-| 85-193 | Database Connection Syntax |
-| 194-255 | Query Definition Syntax |
-| 256-353 | Complete Examples |
-| 354-369 | Viewing Connections |
-| 370-390 | Best Practices |
-| 391-404 | Troubleshooting |
-| 405-416 | Related Commands |
-| 417-542 | Executing Queries from Microflows |
-| 543-557 | Importing Data from External Databases |
-| 558-561 | References |
+| 33-52 | When to Use This Skill |
+| 53-87 | Prerequisites |
+| 88-202 | Database Connection Syntax |
+| 203-264 | Query Definition Syntax |
+| 265-362 | Complete Examples |
+| 363-378 | Viewing Connections |
+| 379-399 | Best Practices |
+| 400-413 | Troubleshooting |
+| 414-425 | Related Commands |
+| 426-551 | Executing Queries from Microflows |
+| 552-566 | Importing Data from External Databases |
+| 567-570 | References |
 
 <!-- /skill-index -->
 # Skill: Create External Database Connections
@@ -46,6 +46,9 @@ Create and manage external database connections in Mendix using the External Dat
 > SQL source GENERATE CONNECTOR INTO MyModule TABLES (employees, departments) EXEC;
 > ```
 > For manual exploration, use `sql source show tables;` and `sql source describe tablename;`.
+> From the shell, `mxcli sql --alias <alias> "<query>"` is **read-only**: a write is refused
+> unless `--write` is passed. Ask the user before passing `--write` to a database you were
+> pointed at to explore.
 
 ## Prerequisites
 
@@ -180,7 +183,13 @@ mxcli sync-java-deps -p app.mpr --check  # report what is missing, exit 1 (build
 ```
 
 `mxcli run --local` does this automatically for anything not already in
-`vendorlib/`, so the warm loop works from a fresh clone. Dropping the jar into
+`vendorlib/`, so the warm loop works from a fresh clone. The sync runs Gradle
+**without a daemon** (`-Dorg.gradle.daemon=false` appended to `GRADLE_OPTS`): a
+daemon an earlier `mx`/`mxbuild` left behind used to hang it for ten minutes and
+more with no output (ako/mxcli#1340). A sync still running prints `still resolving
+Java dependencies... (30s)` every 30s and is killed after 10 minutes with the
+likely cause and its last output; `MXCLI_SYNC_JAVA_DEPS_TIMEOUT=30m` (or `0`)
+raises the bound for a genuinely slow download. Dropping the jar into
 `userlib/` by hand works too — it is the same classpath — but then the model and
 the file system disagree about where the dependency comes from.
 

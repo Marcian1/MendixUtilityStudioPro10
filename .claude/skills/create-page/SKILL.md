@@ -12,15 +12,15 @@ description: "CREATE PAGE syntax reference — parameters, variables, layouts, a
 |---|---|
 | 28-43 | Reference files |
 | 44-46 | Overview |
-| 47-198 | Syntax |
-| 199-269 | Basic Examples |
-| 270-291 | Modifying Existing Pages |
-| 292-395 | Conditional Visibility and Editability |
-| 396-560 | Known Limitations |
-| 561-569 | Tips |
-| 570-596 | Related Commands |
-| 597-621 | PLUGGABLEWIDGET Escape Hatch |
-| 622-625 | See Also |
+| 47-222 | Syntax |
+| 223-293 | Basic Examples |
+| 294-318 | Modifying Existing Pages |
+| 319-440 | Conditional Visibility and Editability |
+| 441-610 | Known Limitations |
+| 611-619 | Tips |
+| 620-646 | Related Commands |
+| 647-671 | PLUGGABLEWIDGET Escape Hatch |
+| 672-675 | See Also |
 
 <!-- /skill-index -->
 # CREATE PAGE - MDL Syntax Guide
@@ -63,9 +63,19 @@ create [or replace] page Module.PageName
 }
 ```
 
+**Parameter names are held to the platform's reserved words.** A page or snippet
+parameter named `Context`, `Type`, `Id`, `Owner`, `Object`, `CurrentUser` or a Java
+keyword (`Class`, `New`, …), in any case, is CE7247 "The name 'Context' is a reserved
+word." at build time — and quoting does not help. `mxcli check` refuses it (MDL-PARAM01).
+Name the parameter after its entity (`$Sale`) or qualify it (`$LaneContext`). The
+system variable names (`$currentObject`, `$latestError`, …) are *not* on this list for
+pages.
+
 **Pop-up dimensions** (`PopupWidth` / `PopupHeight` / `PopupResizable`) apply when the
 page is opened in a pop-up. They are optional — omitting them uses the Mendix defaults
-(600 × 600, not resizable). Unlike the other header keywords, these property names are
+(0 × 0, which is auto-size, and not resizable). `describe page` prints the width and
+height of a page on a pop-up layout even when they are 0, so a reviewer can tell an
+auto-size pop-up from one whose size was never checked. Unlike the other header keywords, these property names are
 **case-sensitive** and must be written exactly as shown. They can also be changed later
 with `alter page … { set (PopupWidth: …); }` (see the alter-page skill).
 
@@ -91,6 +101,9 @@ Both are optional and can be changed later with `alter page … { set (Class: '�
 | Attribute over an association | `attribute: Assoc/Attr` (bare association name, multi-hop OK) | `textbox txt (label: 'Rule', attribute: RuleAction_BusinessRule/Name)` |
 | Password field | `Password: true` | `textbox tbPw (attribute: Secret, Password: true)` |
 | Submit while typing | `SubmitBehaviour: WhileEditing` (+ `SubmitOnInputDelay: <ms>`) on textbox / textarea | `textbox tbSearch (attribute: Query, SubmitBehaviour: WhileEditing, SubmitOnInputDelay: 500)` — default `OnEndEditing` / `300` |
+| Native keyboard | `KeyboardType: EmailAddress` (`NumberPad`, `DecimalPad`, `PhonePad`, `URL`) on textbox | `textbox tbEmail (attribute: Email, KeyboardType: EmailAddress)` — default `Default` |
+| Act on Enter | `OnEnterKeyPress: <action>` on a textbox only | `textbox tbSearch (attribute: Query, OnEnterKeyPress: call microflow Mod.ACT_Search(Query = $currentObject))` — Studio Pro's "On enter key press"; same action forms as `OnChange:`. No other widget has it (a textarea neither): refused there |
+| Focus in / out | `OnEnter: <action>`, `OnLeave: <action>` on any input widget | `datepicker dp (attribute: Due, OnLeave: call microflow Mod.ACT_Validate(Item = $currentObject))` — Studio Pro's "On enter" / "On leave"; focus, not the Enter key |
 | Layout grid width | `Width: FullWidth \| FixedWidth` on layoutgrid | `layoutgrid lg (Width: FixedWidth) { ... }` — default `FullWidth` |
 | Widget validation | `Validation: '<expr>'` + `ValidationMessage: '<text>'` | `Validation: 'length(toString($value)) > 0'` — quoted, not `[bracketed]` |
 | Variable binding | `datasource: $Var` | `dataview dv (datasource: $Product) { ... }` |
@@ -145,7 +158,7 @@ actionbutton btn (caption: 'Save', class: 'btn-lg')
 container c (style: 'background-color: #f8f9fa; padding: 16px;') { ... }
 ```
 
-> **Warning:** Do NOT use `style` directly on DYNAMICTEXT widgets — it crashes MxBuild with a NullReferenceException. Wrap the DYNAMICTEXT in a styled CONTAINER instead.
+> **Note:** `style` works on DYNAMICTEXT like on any widget (an old "crashes MxBuild" warning does not reproduce). Prefer `class:` with a theme class for anything reusable.
 
 **Design Properties** — Atlas UI structured properties (spacing, colors, toggles):
 ```sql
@@ -191,10 +204,21 @@ container ctnHero (
 }
 ```
 
-> `mxcli check` **warns** (MDL-WIDGET07) when a built-in widget carries an
-> unrecognized property (a typo, or a property mxcli doesn't persist) — it would
-> otherwise be silently dropped on write. It is a warning, not an error, so the
-> check still passes; fix the spelling or remove the property.
+> **Each built-in widget takes its own properties, not every widget's.** An
+> input widget's label is `Label:`; `Caption:` is a button's (and a data grid
+> column's). A property the widget does not take — `Caption:` on a `textbox`,
+> `Label:` on an `actionbutton`, `Visible:` on a `snippetcall`, a misspelt key —
+> is **refused** under `mdl 1;` (MDL-WIDGET52, by `check` and by `exec`, with
+> nothing written) and warned about without the header (MDL-V1-WIDGETPROP); it
+> used to be silently dropped. The message names what was most likely meant and
+> lists the properties that widget takes.
+>
+> ```sql
+> -- ❌ WRONG: a text box has no Caption — refused (MDL-WIDGET52)
+> textbox tbName (Attribute: Name, Caption: 'Name')
+> -- ✅ an input's label is Label:
+> textbox tbName (Attribute: Name, Label: 'Name')
+> ```
 
 ## Basic Examples
 
@@ -286,6 +310,9 @@ Use `create or modify page` on an existing page only if your MDL scripts created
 and nobody has edited it in Studio Pro since. A Studio Pro-authored page is changed
 with `alter page`, even for a large change: re-creating it from `describe` output has
 dropped translations. See [choose-edit-mode](../choose-edit-mode/SKILL.md).
+Re-running `describe` output does not upgrade a pluggable widget either: the rewrite
+keeps each stored widget's schema, as Studio Pro does, so CE0463 after a widget
+package upgrade is cleared by `mxcli fix widgets -p app.mpr`, not by a rewrite.
 
 See the dedicated skill file: [ALTER PAGE/SNIPPET](../alter-page/SKILL.md)
 
@@ -337,6 +364,15 @@ container cntRunning (visible: Status in (Running, empty)) { ... }
 textbox txtPassword (label: 'Password', attribute: Password, visible: IsLocalUser in (true))
 ```
 
+**Editable based on an attribute value** is spelled the same way — the values
+that make the widget EDITABLE — on any widget that takes `editable:`, combo
+boxes included. A page or snippet parameter is `$Param.Attr`:
+
+```sql
+textbox txtTitle (attribute: Title, editable: Status in (Draft, Open))
+combobox cbStatus (attribute: Status, editable: IsLocked in (false))
+```
+
 **Visible for module roles** (Studio Pro's role-based visibility) is a separate
 setting — a second `visible:` line that combines with either condition above. It
 works on widgets, tab pages and navigation-list items; `check --references`
@@ -352,6 +388,15 @@ create page MyModule.Request_Review (title: 'Review', layout: Atlas_Core.Atlas_D
     visible: false, visible: roles (MyModule.Manager))
 };
 ```
+
+The roles must be roles of the page's, snippet's or layout's OWN module: a role of
+another module (`Administration.Administrator` on a page in `MyModule`) builds with
+CE0149 "reselect roles", and `check` refuses it (MDL-GRANT04). Whether the page may
+be viewed by the role does not matter, only the role's module.
+
+`visible: roles (Mod.Role) and <condition>` is the same two settings in one line
+(both apply). `roles (…)` anywhere else in an expression is refused (MDL-WIDGET54):
+Mendix expressions have no roles function.
 
 
 > **`visible:`/`editable:` is a Mendix *expression*, not XPath** — a different
@@ -444,8 +489,13 @@ The two other sources take no collection entry:
 
 ```sql
 image imgRemote (ImageType: imageUrl, ImageUrl: 'https://example.com/logo.svg')
-image imgIcon   (ImageType: icon)
+image imgIcon   (ImageType: icon, Icon: 'Atlas_Core.Atlas_Filled.user')
 ```
+
+An icon image names its icon exactly as a button does — `Icon: 'Module.Collection.Icon'`
+(icon collection), `Icon: image 'Module.Collection.Image'`, or `Icon: glyph 57377` —
+and without one mxbuild refuses it ("No icon selected."), which check reports as
+MDL-WIDGET22.
 
 **An uploaded image** — an object of an entity that extends `System.Image` — is
 shown by binding the widget to the data view's object. It is not an `ImageType`

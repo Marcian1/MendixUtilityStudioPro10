@@ -12,18 +12,18 @@ description: "Write and run MDL-based microflow tests with `mxcli test` — anno
 |---|---|
 | 33-39 | Reference files |
 | 40-50 | When to Use This Skill |
-| 51-179 | Prerequisites |
-| 180-222 | Test File Formats |
-| 223-238 | string Operations |
-| 239-262 | Running Tests |
-| 263-450 | How It Works |
-| 451-477 | Check a test file before you run it |
-| 478-584 | Writing Good Tests |
-| 585-599 | Test File Organization |
-| 600-612 | Interpreting Failures |
-| 613-634 | CI Integration |
-| 635-641 | Related Skills |
-| 642-644 | Warm test loop (`mxcli test --local [--watch]`, `--attach`, `run --local --test-endpoint`) |
+| 51-189 | Prerequisites |
+| 190-232 | Test File Formats |
+| 233-248 | string Operations |
+| 249-272 | Running Tests |
+| 273-471 | How It Works |
+| 472-510 | Check a test file before you run it |
+| 511-633 | Writing Good Tests |
+| 634-648 | Test File Organization |
+| 649-661 | Interpreting Failures |
+| 662-683 | CI Integration |
+| 684-690 | Related Skills |
+| 691-695 | Warm test loop (`mxcli test --local [--watch]`, `--attach`, `run --local --test-endpoint`) |
 
 <!-- /skill-index -->
 # Test Microflows Skill
@@ -81,8 +81,12 @@ mxcli test tests/ -p app.mpr --local --db-type hsqldb
 
 It is still a scratch database (`<project>_test`), separate from the one
 `run --local --db-type hsqldb` uses, so a dev loop on the file database keeps its
-data and its file lock. `--db-type` applies only to `--local`; it is refused with
-`--attach` (which uses the attached app's database) and on the Docker path.
+data and its file lock. On either database type each run starts the
+`<project>_test` database **empty** — the file database's files are removed, and on
+PostgreSQL the app role's objects in that one database are dropped — so committed
+or seeded data never carries over between runs.
+`--db-type` applies only to `--local`; it is refused with `--attach` (which uses
+the attached app's database) and on the Docker path.
 
 The **deployment directory is shared**, and not by choice: mxbuild always writes
 it to `<app dir>/deployment` and has no option to move it. That used to blank the
@@ -103,7 +107,8 @@ app looks half-working. Only Java-backed resources are affected, which is why it
 does not look like the test run did it.
 
 mxcli warns when it sees a dev loop serving the same project (`run --local`
-records itself in `.mxcli/run-local.json`, removed on exit). **If something the
+records itself in `.mxcli/run-local.json`, removed when that run ends — see the
+run-local skill for its lifecycle). **If something the
 app serves stops returning data after a test run, restart that app.** That is the
 whole remedy.
 
@@ -132,6 +137,11 @@ To set a value for one run without touching the project, use `--constant`
 ```bash
 mxcli test tests/ -p app.mpr --local --constant MyModule.ApiKey=sk-test-123
 ```
+
+A real secret should not be typed there (it shows in `ps` and shell history):
+`--constant MyModule.ApiKey=@env:API_KEY` reads an environment variable, and
+`--constant MyModule.ApiKey=@file:/path/to/key` a file only you can read
+(`chmod 600`). `@@…` is a literal value starting with `@`.
 
 A name the project does not declare is **refused**, before anything boots — the
 runtime silently ignores a value for a constant that does not exist, so a typo
@@ -315,6 +325,13 @@ chained, `--local` ran with the app's startup logic suppressed, and a suite that
 depended on startup state passed under `--attach` and failed under `--local` for
 reasons unrelated to the code.
 
+`MxTest.RegisterEndpoint` and the generated test microflows apply entity
+access, so they can call a microflow that does or does not (CE0114 only forbids
+a non-applying microflow calling an applying one); yours still runs with its own
+setting. Exception: a test whose own error handler reads `$latestError/…` gets a
+flow that does not apply it, since an applying one may not (CE0150). A build
+error in an `MxTest` document mxcli generated is reported as an mxcli defect.
+
 One thing rollback does **not** cover: whatever the startup microflow writes
 happens at boot, outside any test's transaction, so `@cleanup rollback` does not
 undo it. Under `--local` that lands in the scratch `<project>_test` database;
@@ -378,6 +395,10 @@ Three things to know before reaching for it:
 - **A change needing a runtime restart is refused** — a new entity or
   association. That runtime belongs to the other process. Restart it, or drop
   `--attach`.
+- **On Mendix 11.14.0 every attach is refused**, whatever the tests change: its
+  `mxbuild --serve` fails every build after its first, so the attach falls back
+  to a full build, and a full build asks for a runtime restart whatever changed.
+  Use `--local` there. (11.12.x, 11.13 and 11.15+ build incrementally.)
 
 | | Boot | Database | Owns the runtime |
 |---|---|---|---|
@@ -458,6 +479,18 @@ That includes the semantic rules, which is where most of the value is: a test
 whose body would not compile is reported here instead of failing the injection
 with nothing but "the project cannot be deployed". An `@expect` or `@verify` that
 cannot be evaluated is reported here too, as `MDL-TEST01`.
+
+A test file **creates nothing itself**, so the microflows its tests call must be
+in the project already. When a setup script creates them, check the two in one
+call, the setup script first — each file is resolved against a scratch copy
+holding what the files before it write, and the project is not changed:
+
+```bash
+mxcli check setup.mdl tests/orders.test.mdl -p app.mpr
+```
+
+Checked alone, the test file reports the microflow as not found, with a hint
+naming this form.
 
 One rule to know about, because its symptom is confusing and its shape is common
 in tests: `retrieve $x … first` — and `retrieve $x … limit 1` in a script without
@@ -573,8 +606,24 @@ call microflow Sales.ValidateOrder(Total = -1);
 Anything else after the tag is an error, not a message: `@throws not found` is
 refused rather than read as an unquoted one.
 
+The runner adds no error handler to the body: an error from any statement leaves
+the test microflow and the endpoint reports it — FAIL `exception during
+execution: …`, or PASS under a matching `@throws`. A call with its own `on error`
+clause keeps it, so the test runs the statement exactly as production does:
+
+- `on error rollback` is Mendix's default spelled out and behaves like no clause:
+  FAIL `exception during execution: …`, or PASS under a matching `@throws`.
+- `on error continue` swallows the error; the assertions decide. `@throws` FAILs
+  (`expected an exception but none was thrown`).
+- A custom handler that ends normally skips every statement reading the failed
+  call's result — the assertions — so the test FAILs with `not every assertion
+  was evaluated`. Assert on something the handler sets instead.
+- A custom handler that re-raises lets the error leave the test, as no clause
+  does: FAIL with the message, or PASS under a matching `@throws`. Under Docker /
+  `--legacy-runner` it ends the whole run.
+
 `@throws` and `@expect` cannot be combined. A `@throws` test compiles to a
-different shape — the verdict starts as a failure and only the error handler
+different shape — the verdict starts as a failure and only a raised error
 clears it — and the `@expect` checks are not emitted into it at all, so the
 assertion was counted and never evaluated. There is nothing to assert on either
 way: the body was expected not to produce a result. Assert on the error with
@@ -642,3 +691,5 @@ The JUnit XML works with GitHub Actions, Jenkins, Azure DevOps, GitLab CI, etc.
 ## Warm test loop (`mxcli test --local [--watch]`, `--attach`, `run --local --test-endpoint`)
 
 local test runs go through a **token-guarded HTTP endpoint** registered by a generated Java custom request handler, instead of compiling the suite into the project's after-startup microflow. Boot registers the endpoint and then **chains the project's own after-startup microflow**, so tests see the app as it really boots (`--skip-app-startup` opts out) — without that, a suite depending on startup state passed under `--attach` and failed under `--local`. One microflow per test, resolved by name at request time from `Core.getMicroflowNames()` and invoked with `Core.microflowCall(...).execute(...)` — so a throwing test fails only itself (not the boot), results are returned rather than scraped from the runtime log, and each test has its own variable scope. Owning the `IContext` is also what finally makes **`@cleanup rollback`** (the annotation's documented default, previously parsed and ignored) real: the handler wraps the call in `startTransaction()`/`rollbackTransaction()`, so a test's writes do not survive it — verified against Postgres, with `@cleanup none` as the in-run control. A rollback that fails is reported per test and summarised, never silent; an unknown strategy is a parse error. The handler **survives `reload_model`** (after-startup does not re-run, the JVM is unchanged), which is what makes `--watch` possible: ~30s first run, then ~2s from an edit — to a test *or* to the microflow under test — to a verdict. `--attach` skips even that boot by running against an app already up under `run --local --test-endpoint`, driving that process's serve + admin APIs over loopback; it uses **that app's database**, only ever adds/removes its own test microflows, and refuses a change needing a restart. Security: the handler is **not registered at all** without `MXCLI_TEST_TOKEN` in the runtime env (so a project that kept the `MxTest` module through a failed cleanup is inert in production), the token is constant-time compared, non-loopback callers are refused, `/list` is clamped to the test namespace, and only `MxTest.Test_*` may be invoked. The token reaches the runtime via its environment and is never written into the project. A `.test.mdl` file is **checkable**: each block is a microflow body, so `mxcli check` (and the LSP, hence VS Code) renders the blocks as the microflows they become, on the file's own lines — before #1103 the top-level grammar was applied instead, and since `RETRIEVE` is a non-reserved keyword the leftover `FROM …` started an OQL query, so the reader was told their retrieve needed a SELECT; 9 of this repo's 10 test files reported errors that way, one of them 392. `make check-mdl` now sweeps them, with `.fail.test.mdl` for a file whose annotations are deliberately unusable. Two things a failed run must not do, both reported as #1104: **a rejected build is reported with MxBuild's own errors** — `BuildResult.ErrorSummary()` was in hand and discarded by `fmt.Errorf("build failed: %s", build.Message)` on the `--attach` and rebuild paths, and that sentence is identical for every failing build, so it could not tell "your test does not compile" from "an unrelated document is broken"; and **cleanup removes every generated `MxTest.Test_*` the project holds**, not just this suite's. The names are positional and every file reuses them, so keying cleanup on the suite left a flow behind whenever a later run had fewer tests than an earlier one — and one leftover that does not build fails every later run of every test file. What cleanup could not remove is named, with the `DROP` that removes it. Docker keeps the after-startup runner (`--legacy-runner` selects it locally). Packages: `cmd/mxcli/testrunner/` (`endpoint.go`, `client.go`, `watch.go`, `host.go`, `handshake.go`, `check_source.go`, `cleanup_leftovers.go`). See `docs/15-testing/SPIKE_test_endpoint_request_handler.md`
+
+**No build at all (`--allow-call`).** Start the dev loop with `run --local --watch --test-endpoint --allow-call`, and `mxcli test … --attach` sends each test to the app as compiled steps instead of injecting and building it, so a test edit costs one HTTP round trip. Still `.test.mdl`. Supported: `declare`, `set`, `create`, `change`, `commit`, `delete`, `call microflow`, database `retrieve` (`where`, `first`), `retrieve` over an association, the aggregates `count`/`sum`/`average`/`minimum`/`maximum` over an attribute, and `@expect` (with `count`), `@throws`, `@setup`, `@cleanup`, `@verify`. A test with anything else (if, loop, list operations, sort/limit, `on error` other than rollback, nanoflow/Java calls) is injected and built as before; only that test, and the output names it and the statement. Verdicts are the same either way. An undeclared `$variable` or a non-existent enumeration value is an ERROR, never a silent empty. A model newer than the running build is refused: `mxcli run wait -p app.mpr` under `--watch`. Details: `docs-site/src/tools/running-tests.md`.

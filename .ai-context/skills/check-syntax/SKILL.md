@@ -11,15 +11,15 @@ description: "Validate MDL with `mxcli check` before presenting or executing it,
 | lines | section |
 |---|---|
 | 29-35 | When to Use This Skill |
-| 36-286 | `exec` refuses what `check` rejects |
-| 287-422 | Pre-Flight Validation Checklist |
-| 423-458 | Two rules that only real validation used to catch |
-| 459-505 | Validation Workflow |
-| 506-527 | Script Execution Behavior |
-| 528-588 | Script Organization |
-| 589-641 | Troubleshooting Parse Errors |
-| 642-699 | Studio Pro MCP — Verification Only |
-| 700-705 | Related Skills |
+| 36-298 | `exec` refuses what `check` rejects |
+| 299-434 | Pre-Flight Validation Checklist |
+| 435-470 | Two rules that only real validation used to catch |
+| 471-517 | Validation Workflow |
+| 518-539 | Script Execution Behavior |
+| 540-600 | Script Organization |
+| 601-662 | Troubleshooting Parse Errors |
+| 663-670 | Studio Pro MCP — Verification Only |
+| 671-676 | Related Skills |
 
 <!-- /skill-index -->
 # MDL Syntax Validation Skill
@@ -272,6 +272,18 @@ reported by `check`:
 - **`empty($List)`** — E014. `empty` is a Mendix **keyword**, not a function, so
   the parser stops at the `(`. Write `$List = empty` or `length($List) = 0`.
 
+A **warning** rather than a refusal, because the model is valid and builds:
+
+- **`trim($v) != empty`** — E015. A String function (`trim`, `toLowerCase`,
+  `toUpperCase`, `substring`, `replaceAll`, `toString`) returns `''` for an
+  empty input, never `empty`, so the comparison is constant. Write
+  `trim($v) != ''`, which also covers an empty `$v`.
+  Not reported when the same `and`/`or` chain also compares that call with
+  `''` (`trim($v) != empty and trim($v) != ''`): redundant, but correct.
+- **`$v != empty and trim($v) != ''`** — E016 (info). The `empty` half is
+  dead: `trim(empty)` is `''`, so `trim($v) != ''` alone decides it. Keep only
+  that. Also in an `or` chain with `=`.
+
 **One thing to know about hint ordering**: the reference check runs before
 expression checking and **exits on its first error**, so an unrelated mistake
 anywhere in a file hides every expression hint in it. If you expect an E0xx and
@@ -400,8 +412,8 @@ Run `mxcli syntax keywords` for the full list of 320+ reserved keywords.
 **Always run these checks:**
 
 ```bash
-# Step 1: Syntax check (no project needed)
-./bin/mxcli check script.mdl
+# Step 1: Syntax check (--no-project: do not auto-detect an .mpr in this directory)
+./bin/mxcli check script.mdl --no-project
 
 # Step 2: reference validation (needs project)
 # Validates microflow bodies, entity/enum references, and widget tree references
@@ -597,9 +609,18 @@ Error: snippet not found: MyModule.NavMenu
 Error: page not found: MyModule.Customer_NewEdit
 ```
 
-Script execution is sequential — each `CREATE` commits immediately. Forward references
-fail because the target doesn't exist in the database at the moment the referencing
-document is created.
+Script execution is sequential, and most references are resolved when the referring
+document is written — so a snippet, page or entity the script creates further down
+does not exist yet, and the statement fails. `check` reports most of these before
+anything is written (`MDL-ORDER01`; `MDL-PAGE01` for a widget's page) — not all
+(a forward `snippetcall` still surfaces only at `exec`), so order the script anyway.
+
+**One exception: flow calls and navigation targets.** `call microflow` / `call
+nanoflow` (and a menu or navigation profile's page, microflow or nanoflow) are stored
+by name, so a plain `mxcli exec` — which rolls back on failure — resolves them against
+every document the script declares; mutual recursion needs no stub. Only the modes
+that cannot roll back (`--continue-on-error`, the REPL, `-c`) still refuse a forward
+one (mendixlabs/mxcli#1405).
 
 **Fix options:**
 1. **Reorder** — move the target document's `CREATE` earlier in the script (simplest fix)
@@ -641,61 +662,11 @@ Extra tokens found:
 
 ## Studio Pro MCP — Verification Only
 
-When Studio Pro's embedded MCP server is available **alongside** mxcli (i.e. you are
-*not* using mxcli's own `--mcp` backend, but mxcli writes the `.mpr` directly while
-Studio Pro is open), use Studio Pro MCP **only for reading and verification**. Never
-author with `ped_create_document` / `ped_update_document` — mxcli owns the `.mpr`, and
-mixing authoring tools corrupts intent and diverges UUIDs.
-
-### Role split
-
-| Task | Tool |
-|------|------|
-| Create/modify entities, microflows, pages, nanoflows, nav | mxcli MDL |
-| Verify CE errors after exec | `ped_check_errors` |
-| Inspect widget tree / microflow body detail | `ped_read_document` |
-| Check if a document exists before creating | `ped_find_document` |
-| Full model validation | `./mxcli docker check` |
-
-### Studio Pro reads its in-memory model, not the file — a flush IS needed
-
-This is the opposite of what you might expect. mxcli writes directly to the `.mpr`
-SQLite file, but **Studio Pro serves `ped_*` reads from its in-memory model**, which
-does not hot-reload when an external process changes the file. So after `mxcli exec`:
-
-- `ped_read_document` / `ped_check_errors` will show the **stale** pre-exec model until
-  Studio Pro re-scans — call `refresh_project` first (or reload the project in the UI).
-- **Hazard:** if Studio Pro later saves on its own, it overwrites mxcli's disk write with
-  its in-memory copy, silently discarding your MDL changes. So a file-based write is
-  **refused** while Studio Pro's `<project>.mpr.lock` is beside the `.mpr`; `exec --force`
-  (or `MXCLI_ALLOW_STUDIO_PRO_OPEN=1`) overrides it, e.g. for a lock left by a crash.
-
-**Safest practice:** don't keep the same project open-and-saving in Studio Pro while
-mxcli writes it. Either close (or don't save in) Studio Pro during MDL authoring, or
-`refresh_project` after every `mxcli exec` before verifying. If you need both writing
-*and* a live Studio Pro, use mxcli's `--mcp` backend (which authors *through* Studio
-Pro) instead of writing the file directly.
-
-### Step 6: Post-execution verification (add to the workflow above)
-
-After `./mxcli exec script.mdl -p app.mpr` succeeds:
-
-1. `refresh_project` (Studio Pro MCP) so the in-memory model reflects the new file.
-2. `ped_check_errors` on each created/modified document for CE errors. The argument
-   depends on the Studio Pro release — read the tool's input schema:
-   - up to 11.14: `{"documents": [{"documentType": "Microflows$Microflow", "documentName": "Mod.Name"}]}`
-   - 11.15+: `{"filters": {"documentType": "Microflows$Microflow", "documentNamePrefix": "Mod.Name"}}`.
-     11.15 **silently ignores** `documents` and checks the whole project. `documentNamePrefix`
-     is a prefix (`Mod.Order` also matches `Mod.OrderLine`), so read the `'Mod.Name' (Type):`
-     header above each problem. More than 100 problems come in pages: repeat the same
-     `filters` with `pagination: {checkId, offset, size}` using the `Check ID` from the first answer.
-
-> **Do not treat an empty `DESCRIBE` as proof of a dropped construct.** `DESCRIBE`
-> renders from the MDL emitter, which does not yet render every activity/widget type
-> (e.g. Java/JavaScript action calls, exclusive splits, some nanoflow buttons). The
-> construct may be present in the model even when `DESCRIBE` omits it. To tell a real
-> write-drop from an emitter gap, confirm with `ped_read_document` (the live model) or
-> `./mxcli docker check` — only flag an engine bug once the live model is also missing it.
+With Studio Pro's own MCP server open beside mxcli, use it only to **read and verify**
+(`ped_check_errors`, `ped_read_document`), never to author — and `refresh_project`
+after every `mxcli exec`, because Studio Pro serves its in-memory model, not the file.
+Role split, the stale-read hazard and the post-exec check by Studio Pro release:
+[reference/studio-pro-mcp-verification.md](reference/studio-pro-mcp-verification.md).
 
 ## Related Skills
 

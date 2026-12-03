@@ -11,11 +11,11 @@ description: "Write custom Starlark lint rules in .claude/lint-rules/ that run b
 | lines | section |
 |---|---|
 | 25-67 | Rule File Structure |
-| 68-161 | Available Query Functions |
-| 162-606 | Object Properties |
-| 607-620 | Helper Functions |
-| 621-707 | Common Patterns |
-| 708-716 | Validation |
+| 68-170 | Available Query Functions |
+| 171-577 | Object Properties |
+| 578-591 | Helper Functions |
+| 592-678 | Common Patterns |
+| 679-687 | Validation |
 
 <!-- /skill-index -->
 # Writing Custom Starlark Lint Rules
@@ -43,7 +43,7 @@ def check():
 
 Some builtins need a deeper catalog than the default fast build:
 
-- `refs_to`, `refs_from`, `widgets`, `xpath_expressions`, `activities_for`,
+- `refs_to`, `refs_from`, `widgets`, `xpath_expressions`, `activities_for`, `flows_for`,
   `permissions`, `permissions_for`, `strings` and the `widget_count` field of a
   page or snippet need **`REFRESH CATALOG FULL`** — the `refs`, `widgets`,
   `xpath_expressions`, `activities`, `permissions` and `strings` tables and the
@@ -74,6 +74,7 @@ Without this, a rule that reads a full-only table under a fast build gets
 | `pages()` | list of page | All non-system pages |
 | `enumerations()` | list of enumeration | All non-system enumerations |
 | `constants()` | list of constant | All non-system constants |
+| `constant_values()` | list of constant_value | The constant values the run configurations set (Settings → Configurations), in constant then configuration order. A configuration that does not override a constant has no entry: it runs on the constant's `default_value` |
 | `widgets()` | list of widget | All non-system page and snippet widgets (full catalog — auto-detected) |
 | `snippets()` | list of snippet | All non-system snippets |
 | `scheduled_events()` | list of scheduled_event | All non-system scheduled events (requires MPR reader) |
@@ -87,6 +88,7 @@ Without this, a rule that reads a full-only table under a fast build gets
 | `rest_operations()` | list of rest_operation | Operations on consumed REST services, including their `timeout` |
 | `attributes_for(entity_qualified_name)` | list of attribute | Attributes for a specific entity |
 | `activities_for(microflow_qualified_name, nested = False)` | list of activity | Activities of a microflow, nanoflow or rule, in flow order (full catalog — auto-detected). By default only the top level: a loop is one activity and its body is left out. `nested = True` adds every object inside a loop, at any depth, right after its loop, with `parent_loop_id` and `loop_depth` set |
+| `flows_for(microflow_qualified_name)` | list of flow | The sequence flows and annotation flows of a microflow, nanoflow or rule, loop bodies included (full catalog — auto-detected). `origin_id` / `destination_id` are activity `id`s from `activities_for(…, nested = True)`. Walk from an activity whose `error_handling_type` is `"Custom"` or `"CustomWithoutRollBack"` along the flow with `is_error_handler` to reach its handler; read a split's branches from `case_value` |
 | `permissions()` | list of permission | All permissions across all element types (full catalog — auto-detected) |
 | `permissions_for(entity_qualified_name)` | list of permission | Access rules for a specific entity (full catalog — auto-detected) |
 | `refs_to(target_name)` | list of reference | Cross-references *to* a target (full catalog — auto-detected) |
@@ -95,20 +97,27 @@ Without this, a rule that reads a full-only table under a fast build gets
 | `module_roles()` | list of module_role | All module roles (deduplicated from role mappings) |
 | `role_mappings()` | list of role_mapping | User role to module role assignments |
 | `project_security()` | project_security or None | Project-level security settings (requires MPR reader) |
+| `project_settings()` | project_settings or None | Project-wide settings a guideline rule checks: default language, OQL version, Java version, hash algorithm, time zone, rounding, decimal scale, optimistic locking, foreign keys, web client (requires MPR reader; `None` without one) |
 | `languages()` | list of language | The languages **enabled** in the project settings, in settings order (requires MPR reader; `[]` without one). Use it to scope per-language checks: `strings()` has a row for every stored translation, including languages the project never enabled |
 | `xpath_expressions()` | list of xpath_expression | All XPath constraint expressions in the catalog (access rules, retrieve actions, widgets) (full catalog — auto-detected) |
 | `modules()` | list of module | The user's modules (not System, not Marketplace), with their domain model's documentation |
+| `folders()` | list of folder | Every folder of the user's modules, **empty folders included**, with its path, parent and the documents and folders directly in it. A document's `folder` only names folders that hold a document, so check a module's folder layout with this |
+| `annotations()` | list of annotation | Every **domain model** annotation in the user's modules, with its full caption (newlines kept) and its place on the canvas. A microflow's annotations are activities: read them with `activities_for()` (`activity_type == "Annotation"`) |
 | `associations()` | list of association | All non-system associations, same-module and cross-module, with the delete behaviour of both ends |
 | `entity_event_handlers()` | list of entity_event_handler | Every before/after event handler on a non-system entity: which moment, which event, which microflow |
 | `navigation_menu_items()` | list of navigation_menu_item | Every navigation menu item of every profile, at every depth. Navigation belongs to the project, so no module filter applies |
 | `jar_dependencies()` | list of jar_dependency | Maven dependencies declared by non-system, non-marketplace modules |
+| `jar_files()` | list of jar_file | The `.jar` files on disk in `userlib/` and `vendorlib/` (top level, as the runtime reads them), with the library name and version split from the file name and the modules whose `.RequiredLib` marker names each. Read from disk at each call, not from the catalog; `[]` without a project path. Use it to find one library on the classpath in two versions |
 | `strings(language = None)` | list of catalog_string | User-facing and documentary text, one row per text and language; pass `language` (`"nl_NL"`) to narrow. An untranslated language has **no row**. Needs a FULL catalog, which `mxcli lint` builds automatically for a rule that calls it |
 | `layouts()` | list of layout | All non-system layouts |
 | `published_rest_operations()` | list of published_rest_operation | Operations of published REST services, with the microflow behind each |
+| `workflows()` | list of workflow | The user's workflows, with their parameter entity and activity counts |
+| `workflow_activities()` | list of workflow_activity | Every activity of the user's workflows — boundary-event paths and event sub-processes included — with its kind and the microflow, page or workflow each slot names. Use it for "a system task's microflow is prefixed `WF_`": `refs_to()` says only that the workflow calls a microflow, not from which kind of activity |
 
-The fields of `module`, `association`, `entity_event_handler`,
-`navigation_menu_item`, `jar_dependency`, `catalog_string`, `layout` and
-`published_rest_operation` are in [catalog-tables.md](catalog-tables.md).
+The fields of `module`, `folder`, `annotation`, `association`, `entity_event_handler`,
+`navigation_menu_item`, `jar_dependency`, `jar_file`, `catalog_string`, `layout`,
+`published_rest_operation`, `workflow` and `workflow_activity` are in
+[catalog-tables.md](catalog-tables.md).
 
 ### Graph-analysis functions (architecture rules)
 
@@ -141,7 +150,7 @@ SEVERITY = "error"
 def check():
     out = []
     for d in module_dependencies():
-        if d.ref_kind in ("layout", "show_page"):  # ignore UI navigation
+        if d.ref_kind in ("layout", "show_page", "snippet_call"):  # ignore UI navigation
             continue
         ls, lt = layer_of(d.source_module + ".x"), layer_of(d.target_module + ".x")
         # (resolve a real asset per module in practice; shown simplified)
@@ -228,6 +237,8 @@ def check():
 | `complexity` | int | McCabe cyclomatic complexity |
 | `document_noun` | string | `"microflow"`, `"nanoflow"` or `"rule"` — for mid-sentence use in a message |
 | `document_noun_title` | string | `"Microflow"`, `"Nanoflow"` or `"Rule"` — for `document_type=` and a message that opens with it |
+| `excluded` | bool | "Exclude from project": the flow is not built or run. Most guideline rules should skip it |
+| `apply_entity_access` | bool | The flow's "Apply entity access" setting. Always `false` for a nanoflow, which has no such setting (entity access always applies there) |
 
 ### page
 | Property | Type | Example |
@@ -241,6 +252,9 @@ def check():
 | `url` | string | Page URL |
 | `description` | string | Documentation text |
 | `widget_count` | int | Number of widgets (full catalog — auto-detected) |
+| `class_name` | string | The page's own `Class` (Appearance), else `""` (full catalog — auto-detected). Named `class_name` because `class` is a Starlark keyword |
+| `style` | string | The page's own inline `Style` (Appearance), else `""` (full catalog) |
+| `dynamic_classes` | string | The page's own `Dynamic classes` expression, else `""` (full catalog) |
 
 ### enumeration
 | Property | Type | Example |
@@ -252,6 +266,16 @@ def check():
 | `folder` | string | `"enumerations"` — folder path within module |
 | `description` | string | Documentation text |
 | `value_count` | int | Number of enum values |
+| `values` | list of enumeration_value | The values in ordinal order; `[]` for an enumeration without any |
+
+### enumeration_value
+| Property | Type | Example |
+|----------|------|---------|
+| `name` | string | `"Slow"` |
+| `qualified_name` | string | `"Sales.ApiTimeout.Slow"` — the name `refs_from()` and an expression's `getCaption(Sales.ApiTimeout.Slow)` use |
+| `caption` | string | Caption in the project's default language: `"400"` |
+| `ordinal` | int | Position in the enumeration, from 0 |
+| `id` | string | The value's UUID. A caption in another language is the `strings(language = "nl_NL")` row with `context == "Enumerations$EnumerationValue.Caption"` and `element_id == v.id` |
 
 ### constant
 | Property | Type | Example |
@@ -264,6 +288,15 @@ def check():
 | `description` | string | Documentation text |
 | `default_value` | string | `"https://example.com"` |
 | `exposed_to_client` | bool | `true` if constant is exposed to client |
+
+### constant_value
+Returned by `constant_values()`, one per constant a run configuration overrides.
+
+| Property | Type | Example |
+|----------|------|---------|
+| `constant` | string | `"MyModule.AppBaseUrl"` — the constant's qualified name |
+| `configuration` | string | `"Default"` — the run configuration's name |
+| `value` | string | `"https://test.example.com"` |
 
 **widget** — the struct returned by `widgets()` — identity, references, tree
 position (`parent_widget_id`, `depth`), appearance (`class_name`, `style`) and
@@ -380,7 +413,7 @@ Returned by `xpath_expressions()`. Each row represents one XPath constraint used
 | `document_id` | string | Owning document UUID |
 | `document_qualified_name` | string | `"MyApp.GetActiveItems"` |
 | `component_type` | string | `"RETRIEVE_ACTION"`, `"ACCESS_RULE"`, `"WIDGET"` |
-| `component_id` | string | Component UUID |
+| `component_id` | string | Component GUID (the data source, retrieve or access rule the expression is stored on) |
 | `component_name` | string | Activity/rule name (may be empty) |
 | `xpath_expression` | string | Raw XPath string, may include outer `[ ]` |
 | `target_entity` | string | Qualified name of entity being queried, e.g. `"MyApp.Order"` |
@@ -388,6 +421,8 @@ Returned by `xpath_expressions()`. Each row represents one XPath constraint used
 | `is_parameterized` | bool | True when the XPath contains `$variable` references |
 | `usage_type` | string | `"RETRIEVE"`, `"SECURITY"`, `"DATASOURCE"` |
 | `module_name` | string | `"MyApp"` |
+| `widget_id` | string | For a page or snippet data source, the widget it belongs to — the `id` `widgets()` gives it; `""` otherwise |
+| `widget_name` | string | That widget's name, e.g. `"dgOrders"`; `""` otherwise |
 
 ### expr
 
@@ -471,7 +506,7 @@ def count_not(node):
 | `module_name` | string | `"Sales"` |
 | `entity_ref` | string | Entity qualified name, for a create object, a database retrieve, and a delete — the entity of the deleted variable when the flow types it (a parameter, a create or retrieve output, a loop iterator); empty when it cannot |
 | `service_ref` | string | Called service document (REST / web service / OData client); empty when the activity calls none |
-| `action_ref` | string | Operation or action within that service; for a microflow, nanoflow, Java action or JavaScript action call, the called document, e.g. `"Sales.SUB_Process"` (`service_ref` then empty). Empty when the activity calls nothing |
+| `action_ref` | string | Operation or action within that service; for a microflow, nanoflow, Java action or JavaScript action call, the called document, e.g. `"Sales.SUB_Process"` (`service_ref` then empty). For an import or export action, the mapping; for a REST call with mappings, the response mapping, else the request one. Empty when the activity calls nothing |
 | `queue_ref` | string | Microflow or Java action call run in a task queue: the queue, e.g. `"Sales.OrderQueue"`. The call runs asynchronously, outside the loop and transaction it appears in. Empty for a call that runs in place |
 | `use_request_timeout` | bool | Call REST service or Call web service: whether "Use a timeout" is enabled. False for other action types |
 | `timeout_expression` | string | Call REST service or Call web service: the timeout in seconds, stored as an expression, e.g. `"300"` |
@@ -486,6 +521,27 @@ def count_not(node):
 | `commit_type` | string | Create or change object: exactly `"Yes"`, `"YesWithoutEvents"` or `"No"`. Empty for other actions |
 | `with_events` | bool | True for a commit action with events, and for a create or change object with `commit_type` `"Yes"` |
 | `retrieve_source` | string | Retrieve: exactly `"database"` or `"association"`. For `"database"`, `entity_ref` is the retrieved entity |
+| `x` | int | Canvas position: the object's stored **middle** point, as `describe` prints it in `@position(x, y)`. Inside a loop (`parent_loop_id` set) it is relative to the loop's box, so compare positions only between objects with the same `parent_loop_id` |
+| `y` | int | Canvas position, middle point; grows **downwards** |
+| `width` | int | The object's box width on the canvas |
+| `height` | int | The object's box height on the canvas |
+
+### flow
+One row per flow line of a microflow, nanoflow or rule, from `flows_for()`.
+
+| Property | Type | Example |
+|----------|------|---------|
+| `id` | string | Flow UUID |
+| `flow_type` | string | Exactly `"SequenceFlow"` or `"AnnotationFlow"` |
+| `microflow_id` | string | Parent flow document UUID |
+| `microflow_qualified_name` | string | `"Sales.ACT_Customer_Create"` |
+| `module_name` | string | `"Sales"` |
+| `origin_id` | string | `id` of the activity the flow leaves. For an annotation flow, the annotation |
+| `destination_id` | string | `id` of the activity the flow enters. For an annotation flow, the object the note is attached to |
+| `is_error_handler` | bool | True for the flow out of an activity into its custom error handler (`on error … begin … end error` in `describe`) |
+| `case_value` | string | A split's branch: `"true"` / `"false"`, an enumeration value or `"(empty)"`, or the entity of an inheritance split's branch, e.g. `"Sales.SpecialOrder"`. Empty for an unconditional flow |
+| `origin_connection_index` | int | Side of the origin the line leaves: `0` top, `1` right, `2` bottom, `3` left |
+| `destination_connection_index` | int | Side of the destination the line enters, same numbering |
 
 ### rest_client
 | Property | Type | Example |
@@ -515,94 +571,9 @@ def count_not(node):
 | `timeout` | int | Configured timeout in milliseconds; `0` when none is set |
 | `module_name` | string | `"Sales"` |
 
-### permission
+The `permission` struct `permissions()` and `permissions_for()` return is in [catalog-tables.md](catalog-tables.md#permission).
 
-Returned by `permissions()` (all types) or `permissions_for()` (entity-specific).
-
-| Property | Type | Example |
-|----------|------|---------|
-| `module_role_name` | string | `"Sales.Admin"` — qualified, so it compares directly against `user_role.module_roles` |
-| `element_type` | string | `"ENTITY"`, `"MICROFLOW"`, `"NANOFLOW"`, `"PAGE"`, `"ODATA_SERVICE"` (from `permissions()` only) |
-| `element_name` | string | `"Sales.Customer"` |
-| `module_name` | string | `"Sales"` |
-| `entity_name` | string | `"Sales.Customer"` (from `permissions_for()` only) |
-| `access_type` | string | `"CREATE"`, `"READ"`, `"WRITE"`, `"DELETE"` (entity), `"EXECUTE"` (microflow, nanoflow), `"VIEW"` (page), `"ACCESS"` (OData service), `"MEMBER_READ"`, `"MEMBER_WRITE"` |
-| `member_name` | string | Attribute name (for MEMBER_READ/MEMBER_WRITE) |
-| `xpath_constraint` | string | XPath constraint or empty |
-| `is_constrained` | bool | True if XPath constraint is set |
-| `default_member_access_rights` | string | The rule's "default rights for new members": `"None"`, `"ReadOnly"` or `"ReadWrite"`. Empty for non-entity permissions |
-
-### user_role
-| Property | Type | Example |
-|----------|------|---------|
-| `name` | string | `"Administrator"` |
-| `description` | string | The role's documentation in Project Security; `""` when none |
-| `is_anonymous` | bool | True if this is the anonymous/guest role |
-| `module_roles` | list of string | `["Sales.Admin", "HR.Viewer"]` |
-| `check_security` | bool | Studio Pro's per-role "Check security" flag |
-| `manage_all_roles` | bool | The role may hand out every user role |
-| `manage_users_without_roles` | bool | The role may manage users that have no role |
-| `manageable_roles` | list of string | The user roles this role may hand out, when not all |
-
-### module_role
-| Property | Type | Example |
-|----------|------|---------|
-| `name` | string | `"Sales.Admin"` — qualified module role name |
-| `module_name` | string | `"Sales"` |
-| `description` | string | Module role description |
-
-### role_mapping
-| Property | Type | Example |
-|----------|------|---------|
-| `user_role_name` | string | `"Administrator"` |
-| `module_role_name` | string | `"Sales.Admin"` |
-| `module_name` | string | `"Sales"` |
-
-### reference
-| Property | Type | Example |
-|----------|------|---------|
-| `source_type` | string | The document the edge comes FROM, upper-case: `"MICROFLOW"`, `"NANOFLOW"`, `"RULE"`, `"PAGE"`, `"SNIPPET"`, `"ENTITY"`, `"ASSOCIATION"`, `"WORKFLOW"`, `"NAVIGATION"`, `"SCHEDULED_EVENT"`, `"PUBLISHED_REST_OPERATION"`, `"PROJECT_SETTINGS"`, `"IMPORT_MAPPING"`, `"EXPORT_MAPPING"` |
-| `source_id` | string | Source UUID |
-| `source_name` | string | `"Sales.ACT_Customer_Create"` |
-| `target_type` | string | What it points AT, upper-case: `"ENTITY"`, `"ASSOCIATION"`, `"MICROFLOW"`, `"NANOFLOW"`, `"RULE"`, `"PAGE"`, `"LAYOUT"`, `"WORKFLOW"`, `"WIDGET"`, `"JAVA_ACTION"`, `"JAVASCRIPT_ACTION"`, `"REST_OPERATION"`, `"REGULAR_EXPRESSION"`, `"ATTRIBUTE"`, `"ENUMERATION"`, `"ENUMERATION_VALUE"`. `LAYOUT`, `WIDGET`, `ATTRIBUTE`, `ENUMERATION` and `ENUMERATION_VALUE` are only ever targets; `SCHEDULED_EVENT` and `PROJECT_SETTINGS` only ever sources |
-| `target_id` | string | Target UUID |
-| `target_name` | string | `"Sales.Customer"`; three-part for an attribute or an enumeration value: `"Sales.Order.Total"`, `"Sales.OrderStatus.Open"` |
-| `ref_kind` | string | How it references: `"call"`, `"create"`, `"retrieve"`, `"change"`, `"delete"`, `"commit"` (a commit action, or a create/change that commits — beside its `"create"`/`"change"` edge; a commit of a variable whose entity the flow cannot tell has no edge), `"show_page"`, `"datasource"`, `"action"`, `"layout"`, `"parameter"`, `"return"`, `"generalize"`, `"associate"`, `"home_page"`, `"login_page"`, `"menu_item"`, `"calculate"`, `"schedule"`, `"validate"`, `"settings"`, `"widget"`, `"sync"`, `"publish"`, `"event"`, `"member"` (binds/reads/writes an attribute or navigates an association), `"xpath"` (an XPath constraint names it), `"type"` (typed as an enumeration), `"value"` (an expression names an enumeration value), `"mapping"` (an import/export mapping maps the entity) — lower-case, unlike the types above. Attribute names used only through a variable in a free-text expression (`$Order/Total`) have no edge |
-| `module_name` | string | Source module |
-
-### project_security
-
-Returned by `project_security()`. Returns `none` if no MPR reader is available.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `security_level` | string | `"CheckNothing"` (Off), `"CheckFormsAndMicroflows"` (Prototype), `"CheckEverything"` (Production) |
-| `enable_demo_users` | bool | Whether demo users are enabled |
-| `enable_guest_access` | bool | Whether anonymous/guest access is enabled |
-| `check_security` | bool | Whether security checking is active |
-| `strict_mode` | bool | Strict security mode |
-| `anonymous_user_role` | string | Name of the project's guest user role, the role anonymous users get. Read `enable_guest_access` too: the role name can stay set while guest access is off |
-| `admin_user_name` | string | Name of the administrator account: `"MxAdmin"`. Its password is deliberately not exposed |
-| `admin_user_role` | string | The administrator account's user role: `"Administrator"` |
-| `password_policy` | struct | Nested password policy settings |
-
-#### password_policy (nested in project_security)
-| Property | Type | Description |
-|----------|------|-------------|
-| `min_length` | int | Minimum password length |
-| `require_digit` | bool | Must contain a digit |
-| `require_mixed_case` | bool | Must contain upper and lower case |
-| `require_symbol` | bool | Must contain a symbol |
-
-### language
-
-Returned by `languages()`, one per language enabled in the project settings. A per-language check skips `strings()` rows whose `language` is not among these codes.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `code` | string | Language code: `"en_US"`, `"nl_NL"` |
-| `is_default` | bool | Whether this is the project's default language |
-| `check_completeness` | bool | Whether Studio Pro checks this language's translations for completeness |
+The structs `user_roles()`, `module_roles()`, `role_mappings()`, `project_security()`, `languages()` and `project_settings()` return — `user_role`, `module_role`, `role_mapping`, `project_security`, `language`, `project_settings` — are in [security-and-settings.md](security-and-settings.md).
 
 ## Helper Functions
 

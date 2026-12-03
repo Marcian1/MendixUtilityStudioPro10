@@ -12,27 +12,27 @@ description: "The warm Docker-free dev loop, `mxcli run --local` — model chang
 |---|---|
 | 40-47 | Overview |
 | 48-60 | When to Use This Skill |
-| 61-118 | Usage |
-| 119-131 | How apply is chosen |
-| 132-201 | Prerequisites |
-| 202-219 | The intended loop |
-| 220-247 | Editing themes (SCSS) — rebuild, never clear caches |
-| 248-274 | `--watch` waits for a write to finish before it builds |
-| 275-303 | "My edit didn't show up" — stale process, not stale cache |
-| 304-334 | Flags |
-| 335-388 | Metrics and OpenTelemetry |
-| 389-446 | Pages render in the browser |
-| 447-464 | Pixel-perfect page loop |
-| 465-485 | Debugging a server-side error |
-| 486-506 | "Sign in failed" that is not about the password |
-| 507-539 | The same licence also stops the app after a few hours |
-| 540-619 | External browser preview (`--hub`) |
-| 620-628 | Validation checklist |
-| 629-685 | Constant values come from a configuration |
-| 686-689 | Warm local dev loop (`mxcli run --local [--watch] [--screenshot]`) |
-| 690-693 | External browser preview (`mxcli run --hub <url>` + `mxcli tunnel-hub`) |
-| 694-697 | Tunnel-hub GitHub authentication (opt-in, gated on `--github-oauth-client-id`; absent = today's open hub) |
-| 698-700 | Runtime metrics + settings passthrough (`mxcli run --local --metrics` / `--runtime-setting Key=Value`) |
+| 61-127 | Usage |
+| 128-140 | How apply is chosen |
+| 141-231 | Prerequisites |
+| 232-249 | The intended loop |
+| 250-277 | Editing themes (SCSS) — rebuild, never clear caches |
+| 278-304 | `--watch` waits for a write to finish before it builds |
+| 305-333 | "My edit didn't show up" — stale process, not stale cache |
+| 334-364 | Flags |
+| 365-418 | Metrics and OpenTelemetry |
+| 419-476 | Pages render in the browser |
+| 477-494 | Pixel-perfect page loop |
+| 495-515 | Debugging a server-side error |
+| 516-539 | "Sign in failed" that is not about the password |
+| 540-572 | The same licence also stops the app after a few hours |
+| 573-652 | External browser preview (`--hub`) |
+| 653-661 | Validation checklist |
+| 662-718 | Constant values come from a configuration |
+| 719-722 | Warm local dev loop (`mxcli run --local [--watch] [--screenshot]`) |
+| 723-726 | External browser preview (`mxcli run --hub <url>` + `mxcli tunnel-hub`) |
+| 727-730 | Tunnel-hub GitHub authentication (opt-in, gated on `--github-oauth-client-id`; absent = today's open hub) |
+| 731-733 | Runtime metrics + settings passthrough (`mxcli run --local --metrics` / `--runtime-setting Key=Value`) |
 
 <!-- /skill-index -->
 # Warm Local Dev Loop — `mxcli run --local`
@@ -112,9 +112,18 @@ What each one does, precisely:
 - **`run stop`** asks the run to shut down (it removes `--test-endpoint`, turns the
   debugger off), waits until it is gone, then sweeps the run's process session, so an
   orphaned `runtimelauncher` or mxbuild JVM is stopped too — including the leftovers of
-  a run that was killed with `-9`. Stopping when nothing runs is a no-op (exit 0).
-- **`run restart`** reuses the arguments recorded in the state file; to change a flag,
-  `run stop` and `--detach` again.
+  a run that was killed with `-9` (and its `--test-endpoint`, as on Windows, where the
+  stop is always forced). Stopping when nothing runs is a no-op (exit 0).
+- **`run restart`** reuses the recorded arguments (`@env:`/`@file:` secrets as references;
+  a literal one is refused, by flag name); to change a flag, `run stop` and `--detach` again.
+
+- **`.mxcli/run-local.json`** (ports, admin password — how `oql`, `log` and `constant set
+  --apply` reach the app) is written when the app serves and removed only by the run
+  that wrote it, right after `run-state.json` records `phase: stopped` with a `reason`.
+  **Missing while you believed the app was up? Run `mxcli run status` before
+  suspecting credentials** — it names the reason (`stopped: trial licence time limit
+  reached at 18:43:16 (runtime.log); restart with …`) or a live run whose file is gone.
+  Lifecycle and what each answer means: [reference/run-local-json.md](reference/run-local-json.md).
 
 ## How apply is chosen
 
@@ -153,6 +162,19 @@ association catalog only at startup; behavioural changes are hot-reloaded.
     `~/.mxcli/postgres/server.log`. Stop it with
     `pg_ctl -D "$HOME/.mxcli/postgres/data" stop`. To remove it, stop it first and
     then delete `~/.mxcli/postgres` (this permanently deletes its databases).
+    **A stopped system cluster is never replaced silently.** When a package-made
+    cluster for the same port exists (`/var/lib/postgresql/<ver>/<name>`,
+    `/var/lib/pgsql/data`, `/var/lib/postgres/data`, Homebrew's) and the service
+    manager did not bring it up, `--ensure-db` **stops** with *refusing to create a
+    new, empty PostgreSQL cluster: the cluster in <dir> … is not running* and the
+    command that starts it (`sudo pg_ctlcluster 16 main start`). A new cluster on
+    that port would answer every probe while holding none of the app's data — an
+    empty database looks exactly like a new one (ako/mxcli#866). Start it and rerun;
+    if it is not this app's and cannot be started, `MXCLI_ENSURE_DB_NEW_CLUSTER=1`
+    creates the user-owned cluster anyway. Whenever `initdb` does run, the output
+    says **WARNING: created a NEW, EMPTY PostgreSQL cluster** — if you see that and
+    expected your data, stop: the data is in another server. An existing user-owned
+    cluster is simply restarted (with a note naming any stopped system cluster).
   - Without `--ensure-db`, create it once and the command errors if it's unreachable:
 
     ```bash
@@ -198,6 +220,14 @@ mxbuild from the Mendix CDN is a Linux binary and cannot run natively on darwin
   install directory (usually `C:\Program Files\Mendix`). A "Gradle not found"
   from a local run therefore points at an incomplete or foreign mxbuild bundle —
   check which mxbuild was resolved before looking for a system Gradle.
+  The **one-shot** runs — `Resolving N managed Java dependency…` (`mx
+  sync-java-dependencies`), `mxcli new`'s first build, `docker build` — run Gradle
+  **without a daemon** (`-Dorg.gradle.daemon=false` appended to your
+  `GRADLE_OPTS`, which is otherwise kept). An idle daemon an earlier run left
+  behind made the dependency step hang 10+ minutes in silence (ako/mxcli#1340); it
+  now prints `still resolving…` every 30s and gives up after 10 minutes
+  (`MXCLI_SYNC_JAVA_DEPS_TIMEOUT`) naming that cause. `mxbuild --serve` keeps its
+  daemon: it builds on every change, which is what a daemon is for.
 
 ## The intended loop
 
@@ -274,8 +304,8 @@ Practical consequences:
 
 ## "My edit didn't show up" — stale process, not stale cache
 
-`run --local` refuses to boot when its ports (8080/8090/6543) are already answering,
-because a leftover `run --local` / `mxbuild --serve` / runtime would otherwise be
+`run --local` refuses to boot when its **app or admin** port (8080/8090) is already
+answering, because a leftover `run --local` / runtime would otherwise be
 silently adopted and keep serving old output (it looks like a cache but is a stale
 **process**). If a background `run --local` died while its serve+runtime kept serving,
 **the refusal names the pid** — on Linux it resolves the listener through `/proc`, so
@@ -313,16 +343,16 @@ run's process session), and `run status` reports them. Do **not**
 | `--web-client-timeout` | `$MXCLI_WEB_CLIENT_TIMEOUT`, else `5m` | Limit for one web client bundle build; on timeout the tail of `deployment/log/web-client-build.log` is printed |
 | `--ensure-db` | off | Provision local Postgres + app database if missing |
 | `--db-admin-user` / `--db-admin-password` | postgres / — | Superuser login for `--ensure-db` when it has a password (Windows); only with `--ensure-db` |
-| `--app-port` / `--admin-port` / `--serve-port` | 8080 / 8090 / 6543 | Ports |
+| `--app-port` / `--admin-port` / `--serve-port` | 8080 / 8090 / 6543 | Ports. The serve port is the only one that moves on its own: unset, a run keeps 6543 when it can and takes a free port when another run holds it, so a second app needs no flag for it |
 | `--listen-addr` | `127.0.0.1` | IP the app binds to. `0.0.0.0` (or `::`) makes it reachable from other machines; the network URLs are printed once it runs. If the app builds absolute URLs (SSO redirects, email links), pair it with `--runtime-setting ApplicationRootUrl=http://<host>:<port>/` (or a real host in the configuration): the runtime does not derive one from the bind address — a warning says so. The M2EE admin API always stays on loopback |
-| `--db-host` / `--db-name` / `--db-user` / `--db-password` | 127.0.0.1:5432 / derived / mendix / mendix | Database; bracket IPv6 endpoints (`[::1]:5432`) |
+| `--db-host` / `--db-name` / `--db-user` / `--db-password` | 127.0.0.1:5432 / derived / mendix / mendix | Database; bracket IPv6 endpoints (`[::1]:5432`). Never type a real password: `--db-password @env:VAR` or `@file:path` (owner-only) keeps it out of `ps`, history and run state, and `run restart` still works; same for `--db-admin-password`, `--screenshot-password`, `--hub-secret`, `--debug-pass` |
 | `--db-type` | `postgresql` | `hsqldb` runs on the runtime's built-in file database: no database server, no `--ensure-db`, works offline. Data lives in `<project>/deployment/data/database/hsqldb/`. Refused together with `--db-host`/`--db-user`/`--db-password`/`--ensure-db`. Local development only |
 | `--setup` | off | Cache MxBuild+runtime + ensure DB, then exit (SessionStart bring-up) |
 | `--screenshot` | off | Playwright PNG after boot + each change |
 | `--screenshot-path` / `--screenshot-url` | `.mxcli/run-local.png` / app root | Screenshot output / page (URL or `/path`) |
 | `--screenshot-user` / `--screenshot-password` | — | Log in once, reuse session (pages behind login) |
 | `--runtime-log` | `.mxcli/runtime.log` | Runtime log file: JVM stdout/stderr **and** the application log (microflow `LOG` output + server stack traces, via an attached file log subscriber). `-` disables. |
-| `--test-endpoint` | off | Host mxcli's token-guarded test endpoint so `mxcli test … --attach` can run a suite against this app with no boot of its own. Installed **before** the boot (the handler registers from after-startup), your own after-startup microflow is chained not displaced, and both are removed on exit. See `test-microflows`. |
+| `--test-endpoint` | off | Host mxcli's token-guarded test endpoint so `mxcli test … --attach` can run a suite against this app with no boot of its own. Installed **before** the boot (the handler registers from after-startup), your own after-startup microflow is chained not displaced, and both are removed on exit. Add `--allow-call` and `test --attach` runs a test **without injecting or building it** when the endpoint can execute all its statements (it then calls the microflows a test names in a system context, hence opt-in). See `test-microflows`. |
 | `--debug` | off | Enable the microflow debugger at boot + start a session, so `mxcli debug break/paused/…` works from another terminal (see `debug-microflows`). No breakpoints = no behaviour change; disabled on shutdown. |
 | `--debug-pass` | `mxdebug` | Debugger password when `--debug` is set |
 | `--metrics` | off | Register a Prometheus meter registry at boot; the runtime serves metrics at `http://127.0.0.1:<admin-port>/prometheus` |
@@ -496,13 +526,16 @@ Maximum number of sessions exceeded! (You are currently using a trial license)
 
 So: when a login you know is correct starts failing, `grep -c "Maximum number of
 sessions" .mxcli/runtime.log` before touching the credentials or the user's
-password in the model. `--screenshot-user` does this for you — a rejected sign-in
-now reads the log and says so instead of quietly screenshotting the login page.
+password in the model. `--screenshot-user` and `mxcli playwright check` do this
+for you — a rejected sign-in reads the log and says so instead of quietly
+screenshotting or checking the login page.
 
-Sessions are held until they expire; restarting `run --local` clears them all.
+The cap is 6; `mxcli run clear-sessions -p app.mpr` frees them all at once, no restart.
 A script that drives the app through a browser should **sign out at the end**,
 otherwise each run leaks a slot and the fifth or sixth run is the one that fails —
 which makes it look like a change you just made broke authentication.
+`mxcli playwright check` keeps one saved session per host and user and reuses it,
+so repeated checks hold one slot; `--sign-out` releases it at the end of a run.
 
 ## The same licence also stops the app after a few hours
 
@@ -649,7 +682,7 @@ encryption key while the model said otherwise.
   developer's workstation), so the default is used and the constant is named.
 - The line prints in every case, including "no overrides" — silence used to mean
   "your override is in effect" when it was not.
-- `--constant Module.Name=value` (repeatable) sets a value for **this run only**.
+- `--constant Module.Name=value` (repeatable) sets a value for **this run only**; `=@env:VAR` / `=@file:path` read a secret from the environment or an owner-only file (`@@` = literal `@`), keeping it out of `ps`.
   It wins over the configuration, is never written to the project, and is
   reported as coming from `--constant` so the output says which layer won. A
   constant the project does not declare is refused before the app boots: the

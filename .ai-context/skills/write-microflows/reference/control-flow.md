@@ -33,6 +33,27 @@ end if;
 
 **Important**: Always close with `end if` (not just `end`).
 
+**Caption a decision with a phrase, not its condition.** Studio Pro draws a
+decision's caption inside the diamond, and an `if` with no `@caption` is
+captioned with its whole condition, so `$Stints != empty and
+length($Stints/json) >= 2` wraps mid-token in a box sized for a few words, and
+repeats what the decision's Expression field already shows (ako/mxcli#2685).
+Write a short question or condition in plain words:
+
+```mdl
+@caption 'Has stints?'
+if $Stints != empty and length($Stints/json) >= 2 then
+  set $N = $N + 1;
+end if;
+```
+
+`check` reports an `if` whose condition uses `and`/`or` or is longer than 40
+characters and has no `@caption` (MDL-CAPTION01, info), and `mxcli lint`
+reports a stored decision captioned with such a condition (CONV012). A short
+single test (`$Count > 0`, `$Order/Status = Shop.Status.Open`) reads well as
+its own caption and needs none. `@caption ''` stores an empty caption on
+purpose and is not reported.
+
 ### Enumeration Comparisons
 
 **CRITICAL**: When comparing enumeration values, use the fully qualified enumeration value, NOT a string literal.
@@ -342,6 +363,32 @@ commit $Product;
     $Feedback: MyModule.Feedback
   )
   ```
+
+### Disabled activities — `@excluded` on a statement
+
+`@excluded` **on a statement inside the body** is Studio Pro's **Disable
+activity** (right-click → Disable): the activity stays in the flow with its
+configuration and is skipped at runtime, greyed out until someone re-enables it.
+Use it for an activity mxcli cannot configure fully, so a developer can finish it
+in Studio Pro. `describe` prints it back, in microflows and nanoflows alike.
+(Before `create microflow` the same annotation is the *document's* "Exclude from
+project" — a different property.)
+
+```mdl
+mdl 1;
+create microflow MyModule.ACT_Process ($Order: MyModule.Order)
+begin
+  log info node 'Orders' 'processing';
+  @excluded
+  call microflow MyModule.SUB_NotifyLegacy(Order = $Order);
+  return;
+end;
+```
+
+Only an **activity** can be disabled — the property exists on the action activity
+alone. On a decision, a loop, `return` or `raise error` there is nowhere to put
+it, so it is dropped and `mxcli check` warns **MDL095**. Put it on the activities
+inside the branch or loop body instead (mendixlabs/mxcli#1139).
 ## Error Handling
 
 MDL supports error handling for activities that may fail (microflow calls, commits, external service calls, etc.).
@@ -434,7 +481,9 @@ begin
   -- The call output establishes $response — objects are never declared
   $response = call microflow Module.CallExternalAPI(data = $RequestData)
     on error without rollback begin
-      log error node 'ExternalAPI' 'API call failed for: ' + $RequestData;
+      -- `with stacktrace` ticks "Include latest stack trace" (after any
+      -- `with ({1} = …)` template parameters)
+      log error node 'ExternalAPI' 'API call failed for: ' + $RequestData with stacktrace;
       -- Not `$response = create …`: a variable name is unique flow-wide,
       -- handler included (MDL063, CE0111). The fallback gets its own name
       -- and the handler returns it.
@@ -458,12 +507,21 @@ knowing which one you are writing.
 |------|-----------|
 | `on error continue` | No error path at all |
 | `on error [without rollback] begin … return/throw end error` | Its own path, its own terminator |
-| `on error [without rollback] begin end error` | **Not a no-op** — falls through to whatever the *enclosing branch* does next |
+| `on error [without rollback] begin [ … ] end error` | **Falls through** — after the handler body (if any), continues with the statement after the failing activity |
 | `on error [without rollback] begin … join L; end error` | Rejoins the normal path at the merge labelled `L` |
 
-The empty form is the one that surprises people. It means "on error, do whatever
-the enclosing branch's continuation does" — which in a branch that returns
-something else is a value nowhere in the text. Prefer `join` when you mean it.
+The fall-through form holds inside a branch too: the statement after the failing
+activity is the next one in the same `if`/`case` arm or loop body, and for an
+arm's last activity it is whatever follows the `end if`/`end case` (in a loop
+body, the next iteration). The empty form is the one that surprises people: it
+is **not a no-op**, the error path just has no activities of its own.
+
+One refinement, because a failure never produces the activity's output: the
+error path skips the statements that read that output (`$N = call …;
+log … $N …;`) and rejoins after them. In an arm that ends in `return`, a handler
+that would have to skip leaves the arm instead and continues where the `if`
+does — which, in an arm that returns something else, is a value nowhere in the
+text. Prefer `join` when you mean a specific place.
 
 ```mdl
 mdl 1;

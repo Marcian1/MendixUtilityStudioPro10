@@ -264,6 +264,11 @@ so a round trip does not change the model. The name is not a variable: using
 `$RefreshEntity` afterwards is CE0109 "Undefined variable" (MDL093 — `check`
 reports it when the script or, with `-p`, the project says the action is void).
 
+A call to a **microflow or nanoflow** that returns nothing is different: write it
+without `$X =`. Studio Pro keeps a stale result name on such a call when the flow
+used to return a value, and does not show it; `describe` does not print it
+either, `exec` stores no result variable for it, and `check` warns (MDL096).
+
 ### 10. Calling a Rule or Microflow Inside an Expression
 
 **Error**: CE0117 - "Error(s) in expression." (MDL066)
@@ -300,32 +305,27 @@ the same CE0117, and mxcli refuses the statement rather than writing it.
 
 ### 11. Changing Something Inside a Loop Body
 
-**What is spliced** (both modes, ako/mxcli#1106): an activity in the body replaced by
-one activity **of the same kind**, in place — a new expression in a `set`, a new
-message in a `log`, `commit $Car` → `commit $Car without events`. Re-running a
-`create or modify` whose loop body has the same statements in the same order, each
-as stored or with new values, writes just those activities; the loop and everything
-else keep their `$ID`s and positions. The loop's iterator is in scope.
+**What is spliced** (both modes): **plain activities** inside a loop body — one
+inserted, dropped, moved (dropped and inserted again) or replaced by one or more
+others (ako/mxcli#1693), and one replaced by one of the same kind in place
+(ako/mxcli#1106). The new activities are laid out among the body's nodes; when the
+body no longer fits, the loop box grows on its far side and what is drawn past the
+loop moves along. Only the new activities get new `$ID`s — one replaced by the same
+kind of activity is the stored one edited and keeps its `$ID` and its action's
+(ako/mxcli#1761); the loop, the rest of its body and everything outside it keep theirs. The loop's iterator is in scope, and
+a nested loop's body is edited the same way. `create or modify` does this for a body
+whose statements change; `alter` for an activity of the body addressed by its handle.
 
-**Refusal** for anything else inside the body — a statement added, removed,
-reordered or moved, one kind swapped for another, an `if` or `return` changed, a
-custom error handler, a note or connector redrawn: `create or modify` under
-`mdl 1;` — "the Loop at (x, y) changes inside its body; the splice does not edit
-inside a loop"; `alter` aimed at an activity in the loop — "… is inside the body of
-loop $Car in $Cars; alter does not splice inside a loop body but to replace one
-activity by one of the same kind". A body node's coordinates are relative to the
-loop box, so those changes would need the body laid out again. Both refusals spell
-out the statement below.
+**Refusal** for a change of the body's *shape* — a decision, a nested loop, a
+`return`, `break`/`continue`, a `raise error` or an activity with a custom error
+handler added, changed or taken out inside the body, or a body node drawn elsewhere:
+`create or modify` under `mdl 1;` — "the Loop at (x, y) changes inside its body: a
+decision is added to it; inside a loop body the splice inserts, drops and replaces
+plain activities only …"; `alter` aimed at an activity in the loop — "… is inside the
+body of loop $Car in $Cars, and the fragment holds a decision …". Both refusals spell
+out the statement below, addressed to the innermost loop around the change.
 
-✅ **SPLICED** in place:
-```mdl
-mdl 1;
-alter microflow MyModule.ACT_SaveAll {
-  replace commit $Car with begin commit $Car without events; end;
-};
-```
-
-❌ **REFUSED** (either way) — the body changes shape:
+✅ **SPLICED** — a plain activity added to the body:
 ```mdl
 mdl 1;
 alter microflow MyModule.ACT_SaveAll {
@@ -333,27 +333,40 @@ alter microflow MyModule.ACT_SaveAll {
 };
 ```
 
-✅ **CORRECT** — replace the loop:
+❌ **REFUSED** (either way) — a decision changes the body's shape:
 ```mdl
 mdl 1;
 alter microflow MyModule.ACT_SaveAll {
-  replace loop $Car in $Cars with begin
-    loop $Car in $Cars
-    begin
-      commit $Car;
-      log info node 'App' 'saved';
-    end loop;
+  insert after commit $Car begin if $Car/Price > 0 then log info node 'App' 'priced'; end if; end;
+};
+```
+
+✅ **CORRECT** — replace the loop's body:
+```mdl
+mdl 1;
+alter microflow MyModule.ACT_SaveAll {
+  replace body of loop $Car in $Cars with begin
+    commit $Car;
+    if $Car/Price > 0 then
+      log info node 'App' 'priced';
+    end if;
   end;
 };
 ```
 
-Everything outside the loop keeps its `$ID`s, positions and flows; the loop and its
-body are rebuilt (new IDs, drawn by mxcli). A `while` loop is the same:
-`replace while $N < 3 with begin while $N < 3 begin … end while; end;`. For a loop
-nested in another loop, replace the outer one.
+`replace body of` keeps the loop itself — its `$ID`, position, iterator and list, the
+flows into and out of it and the notes on it — and rebuilds only what is inside it
+(new IDs, laid out by mxcli). The box keeps its size when the new body fits, and grows
+when it does not. A `while` loop is addressed by its handle the same way —
+`replace body of while $N < 3 with begin … end;` — and so is a loop nested in another
+loop. The new body is scope-checked like any fragment: a variable it reads must be the
+iterator, declared in the body, or declared before the loop; one it declares must not
+be declared outside the loop. (`replace loop … with begin loop … end loop; end;` still
+works, and rebuilds the loop as well — its `$ID` and position included.)
 
-The replaced loop's body is scope-checked like any fragment: a variable it reads must
-be the iterator, declared in the body, or declared before the loop.
+Under `mdl 1;` a body that states its nodes' `@position` (a `describe` restated) is
+pinned like the top level (§13): an insert that would have to move one of them, or
+grow the loop past a node the script draws where it is, is refused.
 
 ### 12. One Alter Block Is One Change
 
@@ -362,10 +375,16 @@ the scope checks judge the flow the **whole block** writes:
 
 - a fragment may read a variable an earlier operation of the block declares, when that
   declaration lands upstream of it (an `insert after`/`replace` of a node before it, or
-  an `insert before` the node it replaces or inserts after);
+  an `insert before` the node it replaces or inserts after) — and may `set` it or name
+  its members, since the fragment is built knowing what the earlier operations declare
+  (ako/mxcli#1399). Declare first, use after: a declaration made by a *later*
+  operation of the block is not known to an earlier one's fragment;
 - an activity whose output is taken away is still "used" only by readers the block
-  leaves in place — so a rename (the producer, every reader and the `return`) goes in
-  **one** block:
+  leaves in place, and not by a reader that another operation's fragment declares the
+  variable for upstream of it — so a producer can be moved up the flow (insert it
+  where it goes, drop it where it was; `create or modify` does this for a reordered
+  body), and a rename (the producer, every reader and the `return`) goes in **one**
+  block:
 
 ```mdl
 mdl 1;
@@ -391,6 +410,199 @@ it back. Either:
   Unchanged.
 
 A headerless (mdl 0) script still moves the row along, as it always did.
+
+### 14. Attaching an Inserted Statement to a Note the Flow Already Has
+
+A fragment of `alter microflow … insert|replace` is built on its own, so it cannot see
+the `id:` labels `describe` prints — and those are re-derived on every describe and
+stored nowhere, so a saved one could name a different note next time. Name the stored
+note by its **text**, exactly as `describe` prints it (ako/mxcli#1695):
+
+❌ **REFUSED** — "refers to a note that has not been declared above it":
+```mdl
+mdl 1;
+-- ❌ WRONG: a describe-time id: label names no stored note
+alter microflow MyModule.ACT_Process {
+  insert after log node 'App' 'start' begin
+    @annotation(id: n1)
+    log info node 'App' 'middle';
+  end;
+};
+```
+
+✅ **CORRECT** — the new activity joins the note; the note keeps its `$ID`, text and place:
+```mdl
+mdl 1;
+alter microflow MyModule.ACT_Process {
+  insert after log node 'App' 'start' begin
+    @annotation(existing: 'Validates the order')
+    log info node 'App' 'middle';
+  end;
+};
+```
+
+- The text must be the text of **exactly one** note of the flow. None, or several, is
+  refused by `check` and `exec` alike, and the refusal lists the flow's notes (with where
+  each is drawn and what it is attached to). Two notes with the same text cannot be told
+  apart by text: reword one first.
+- `existing:` stands alone. Beside `text:`, `id:`, `position:` or `size:` it is refused
+  (MDL079) — `@annotation 'text'` is how a statement gets a note of its own.
+- Only an alter fragment takes it: `create`/`create or modify` state the whole flow and
+  declare every note, so `existing:` there is refused (MDL079). `describe` never prints it.
+- Re-running the alter inserts the statement again, as any `insert` does; the note is
+  attached to both.
+
+### 15. Taking Out a Decision Another Script Put In
+
+A decision spliced in by `alter microflow … insert` — `if … then … [else …] end if` whose
+paths hold plain activities (or nothing) and rejoin at one merge — is taken out whole
+(ako/mxcli#1694): re-running the script that created the flow drops it, and so does
+`alter … drop` or `alter … replace` addressed by its handle (its caption, e.g.
+`'$Order/Total > 100'`). The flow into the decision is joined to the node after its
+merge; the decision, the activities on its paths (and notes on them) and the merge go,
+and every other element keeps its `$ID`. A variable a path declares that the rest of
+the flow still reads is refused like any dropped producer.
+
+```mdl
+mdl 1;
+alter microflow MyModule.ACT_Order {
+  drop '$Order/Total > 100';
+};
+```
+
+Any other decision is refused, by `check` and `exec` alike, naming the part of the
+shape that is out of reach — "its true path ends in a return", "its false path holds a
+decision", "… on its true path has an error handler", "3 flows join at its merge", "it
+has 3 paths". Those change where the flow's paths end or meet; rebuild the flow
+deliberately (drop the microflow and create it in the same script) or edit it in Studio
+Pro. Inside a loop body a decision is the loop's to replace (§11).
+
+Make that rebuild a **one-time run**, not part of the script you re-run: a drop + create
+rewrites the flow every time it runs. Run it once, then keep the flow's final
+`create or modify` in the project script — the second run of that finds it unchanged.
+A refusal that says there is no room for new statements has a re-runnable fix of its
+own: leave out the `@position` of what comes after them, so it moves along.
+
+### 16. A Message Template Is a String, Not an Expression With `with (…)`
+
+The text of a `log` message, a `send email` subject or body, a `show message` and a
+`validation feedback` message is a **template**: a string with `{n}` placeholders that
+`with (…)` fills. An expression is the whole text — stored as the template `'{1}'`
+with the expression as its parameter — so there is nothing left for `with (…)` to
+fill, and Mendix cannot store an expression as a template's text. An expression
+followed by `with (…)` is refused by `check` and `exec` (MDL-TEMPLATE01,
+ako/mxcli#1683); it used to log the characters `$Msg`.
+
+```mdl
+-- ❌ WRONG: $Msg is not a template; this is refused (MDL-TEMPLATE01)
+log info node 'Orders' $Msg with ({1} = $Order/Number);
+
+-- ✅ CORRECT: the template is a string, or the expression stands alone
+log info node 'Orders' 'Order {1} shipped' with ({1} = $Order/Number);
+log info node 'Orders' 'Order ' + $Order/Number + ' shipped';
+```
+
+A template kept in a variable cannot be filled by `with (…)` at run time: write the
+template in the statement, or build the whole text in the expression.
+
+### 17. A String Function Never Returns `empty`
+
+`trim`, `toLowerCase`, `toUpperCase`, `substring`, `replaceAll` and `toString` return
+`''` for an `empty` input, never `empty` (measured on the Mendix 10.18.5 runtime). So
+comparing their result with `empty` is constant: `!= empty` is always true, and a
+blank value goes down the "has text" branch. `check` warns (E015).
+
+```mdl
+-- ❌ WRONG: always true — trim(empty) and trim('   ') are both ''
+declare $HasText boolean = trim($Value) != empty;
+
+-- ✅ CORRECT: trim(empty) is '', so this covers empty, '' and blanks
+declare $HasText boolean = trim($Value) != '';
+```
+
+Guarding it with `$Value != empty and …` adds nothing (`check` notes E016). And
+`$Value != empty and $Value != ''` without `trim` lets `'   '` through as text —
+`check` cannot tell whether that matters for the value, so it says nothing.
+
+### 18. Concatenating `empty` Gives the Text `null`
+
+`+` turns an `empty` String operand into the four characters `null`, not `''`:
+`'[' + $Value + ']'` with an empty `$Value` is `[null]` (measured on the Mendix 10.18.5
+runtime). A label built from an attribute that may be empty shows "null" to the user.
+`check` cannot know whether a value will be empty, so it does not warn — guard it:
+
+```mdl
+-- ❌ WRONG: shows 'Customer: null' when Name is empty
+declare $Label string = 'Customer: ' + $Customer/Name;
+
+-- ✅ CORRECT
+declare $Label string = if $Customer/Name != empty then 'Customer: ' + $Customer/Name else 'Customer: ';
+```
+
+### 19. A Brace in a Template Is a Placeholder or `{{`
+
+In a template's text a `{` opens a numbered placeholder or is escaped as `{{`; a `}`
+needs no escape. `{number}`, `{}`, `{ 1 }` and an unescaped JSON object fail the build
+with CE0712 (CE0713/0714/0716/0717/0720 for the other malformed placeholders), in every
+template slot — log, show message, validation feedback, send email, a REST call's URL and
+body, a Java action's text template, workflow texts, a dynamic text and a button caption.
+`check` reports it as MDL-TEMPLATE02 with mxbuild's code (ako/mxcli#1397).
+
+```mdl
+-- ❌ WRONG: CE0712 — a name is not a placeholder, and the JSON brace is not escaped
+log info node 'Orders' 'Item {number} not found';
+$R = call rest service post 'https://example.com/x' (Body: template '{"name": "{1}"}' with ({1} = $Name)) returns String;
+
+-- ✅ CORRECT
+log info node 'Orders' 'Item {1} not found' with ({1} = $Number);
+$R = call rest service post 'https://example.com/x' (Body: template '{{"name": "{1}"}' with ({1} = $Name)) returns String;
+```
+
+An expression is not a template: in `'{name} = ' + $Name` the brace is plain text.
+
+### 20. `replaceAll`'s Pattern Is a Regex; Its Replacement Is Plain Text
+
+The second argument of `replaceAll`, `replaceFirst` and `isMatch` is a regular
+expression; the replacement is inserted as written — a `\` or `$` in it is literal
+(measured on the Mendix runtime and the nanoflow client). Under `mdl 1;` a string
+literal is stored as written; without the header `\\` is one backslash.
+
+```mdl
+mdl 1;
+-- escape a text for JSON — backslashes first, then quotes
+create microflow Mod.ToJsonString ($S: String) returns String
+begin
+  declare $T String = replaceAll($S, '\\', '\\');  -- regex \\ matches one \, inserts \\
+  return replaceAll($T, '"', '\"');                 -- inserts \"
+end;
+```
+
+A regex that ends in a lone backslash (`'\'`) builds and fails every time it runs
+(PatternSyntaxException); `check` warns MDL-REGEX01. The `*Between` functions
+(`secondsBetween`, `minutesBetween`, …) return the absolute difference, whichever date
+comes first — compare the dates for the direction.
+
+### 21. `returns T as $R` Needs `$R` Defined Where the Flow Ends
+
+The `as $R` clause makes the end event return `$R`, so the body need not spell out a
+`return` — but only while `$R` has a value on the path that reaches the end. Declare it at
+the top level of the flow, or end every path with a `return`. Measured on MxBuild 11.16.1,
+microflow and nanoflow alike:
+
+- `$R` never defined and a path falls off the end — CE0109 "Undefined variable 'R'" (MDL097).
+- `$R` defined only inside an `if` branch or loop — CE0108, out of scope at the end event (MDL097).
+- `$R` declared at the top level — clean, even when the body falls off the end.
+
+```mdl
+mdl 1;
+create microflow Mod.IsEven ($N: Integer) returns Boolean as $Even
+begin
+  declare $Even Boolean = false;          -- top level: always has a value at the end
+  if $N mod 2 = 0 then
+    set $Even = true;
+  end if;
+end;
+```
 
 ## Implicit Variable Creation (CE0111 Duplicate Variable)
 
@@ -706,15 +918,21 @@ end;
   removes both.
 - **`export level api | hidden`** decides whether the microflow is part of the
   module's public surface when the module is exported. It bites in a
-  **Protected (add-on) module** — `describe module` prints
-  `-- export level: Protected …` and `show modules` says `Protected AddOn`:
+  **Protected (add-on) module** — `describe module` prints `ModuleType: addon`
+  (set it with `alter module M set (ModuleType: addon)`) and `show modules`
+  says `Protected AddOn`:
   another module or the navigation referencing a Hidden microflow, entity,
   attribute, association or any page there is **CE1406**, and an `api`
   microflow whose parameter or return type is a Hidden entity or enumeration of
   that module is **CE5400**. `check -p --references` reports both
   (mendixlabs/mxcli#1498), including a flow's use of a Hidden attribute or
   association — a change / create member, an association retrieve, an XPath
-  step or a `$v/…` path — with the `alter` statement that makes it usable.
+  step or a `$v/…` path, on a parameter, a retrieved or created object, a loop
+  iterator or a `call microflow` result (ako/mxcli#1701) — and the Hidden
+  entity a database `retrieve`, a
+  `create` or a `create list of` names (ako/mxcli#1699), with the `alter`
+  statement that makes it usable. Inside the Protected module itself every one
+  of these is fine.
   Page widgets binding a Hidden member are not checked yet. A page there cannot
   be made usable (mxbuild refuses it even when stored as API) — reach it through
   an `api` microflow in the module that shows it. Entities, attributes,
@@ -778,6 +996,13 @@ none of these unless the script restates them. Use `create or modify` to edit a
 microflow that carries any of them — and note that `describe` now emits all
 four clauses, so **describe → rename → exec copies them faithfully**. Give the
 copy a different `url`, though: two microflows may not share one (CE0570).
+
+What no statement *can* state is different: in ONE script, the create is written
+as an update of the dropped unit, so it keeps the flow's Mark as used, the
+documentation of its parameters, activities, loops and decisions, each loop's
+error handling and a REST call's proxy (ako/mxcli#2178). A create in a later run
+has nothing to take them from and writes the defaults — loop error handling
+`Rollback` among them.
 
 The flow's `/** … */` doc comment goes directly above the `create`, **after** the
 `drop`. A doc comment belongs to the statement right after it, and a `drop` (like

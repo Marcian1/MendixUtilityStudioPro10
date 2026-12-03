@@ -1,0 +1,183 @@
+mdl 1;
+
+-- DarwinPlayground: a developer console to compose and send any Content Server (Darwin) REST request.
+-- Reusable: platform modules only (System, Atlas_Core layouts, Data widgets). The logic is Java
+-- (javasource/darwinplayground/implementation); userlib/snakeyaml-2.2.jar reads the OpenAPI spec.
+-- Every address and credential lives in the Settings object and is editable at runtime.
+
+CREATE OR MODIFY MODULE DarwinPlayground;
+
+CREATE OR MODIFY ENUMERATION DarwinPlayground.HttpMethod (
+  GET 'GET', POST 'POST', PUT 'PUT', DELETE 'DELETE', PATCH 'PATCH', HEAD 'HEAD'
+);
+
+CREATE OR MODIFY ENUMERATION DarwinPlayground.Route (
+  Gateway 'Gateway: OTDS ticket + IGAM token',
+  Direct 'Darwin direct: service account ticket'
+);
+
+CREATE OR MODIFY ENUMERATION DarwinPlayground.BodyType (
+  NoBody 'None',
+  Form 'Form (x-www-form-urlencoded)',
+  Multipart 'Multipart (form-data)',
+  Json 'JSON'
+);
+
+CREATE OR MODIFY ENUMERATION DarwinPlayground.FieldType (
+  Text 'text', Json 'json', File 'file'
+);
+
+CREATE OR MODIFY ENUMERATION DarwinPlayground.HeaderSource (
+  Spec 'spec', SignIn 'sign-in', Manual 'manual'
+);
+
+CREATE OR MODIFY ENUMERATION DarwinPlayground.IgamMethod (
+  ClientCredentials 'Client credentials',
+  Certificate 'Certificate (JWT)'
+);
+
+/** The single settings object: addresses and credentials, editable at runtime. */
+CREATE OR MODIFY PERSISTENT ENTITY DarwinPlayground.Settings (
+  Name: String(100),
+  TimeoutSeconds: Integer DEFAULT 60,
+  GatewayBaseUrl: String(1000),
+  DarwinBaseUrl: String(1000),
+  OtdsUrl: String(1000),
+  IgamTokenUrl: String(1000),
+  IgamMethod: Enumeration(DarwinPlayground.IgamMethod),
+  IgamScope: String(200),
+  IgamGrantType: String(200),
+  IgamClientCredentials: String(unlimited),
+  IgamClientId: String(500),
+  IgamAudience: String(1000),
+  IgamAssertionType: String(500),
+  IgamPrivateKeyPem: String(unlimited),
+  IgamCertificatePem: String(unlimited),
+  ServiceAccountName: String(200),
+  ServiceAccountPassword: String(500)
+);
+
+/** One operation of the imported OpenAPI spec. Definition holds its parameters and body fields as JSON. */
+CREATE OR MODIFY PERSISTENT ENTITY DarwinPlayground.Operation (
+  HttpMethod: String(10),
+  Path: String(500),
+  Summary: String(500),
+  Tag: String(100),
+  Caption: String(900),
+  Description: String(unlimited),
+  Definition: String(unlimited)
+)
+INDEX (Caption);
+
+/** The request being composed and its last answer. One per open page, never stored. */
+CREATE OR MODIFY NON-PERSISTENT ENTITY DarwinPlayground.Request (
+  HttpMethod: Enumeration(DarwinPlayground.HttpMethod),
+  Url: String(unlimited),
+  Route: Enumeration(DarwinPlayground.Route),
+  AutoSignIn: Boolean DEFAULT true,
+  BodyType: Enumeration(DarwinPlayground.BodyType),
+  JsonBody: String(unlimited),
+  Preview: String(unlimited),
+  Hint: String(1000),
+  HintIsWarning: Boolean DEFAULT false,
+  WireFormat: Boolean DEFAULT false,
+  TargetName: String(100),
+  TargetUrl: String(1000),
+  OtdsUrl: String(1000),
+  OtdsTicket: String(unlimited),
+  OtdsExpires: DateTime,
+  IgamToken: String(unlimited),
+  IgamExpires: DateTime,
+  OtcsTicket: String(unlimited),
+  OtcsExpires: DateTime,
+  TokenKey: String(200),
+  OtdsState: String(200),
+  IgamState: String(200),
+  OtcsState: String(200),
+  HasResponse: Boolean DEFAULT false,
+  StatusText: String(200),
+  StatusClass: Integer DEFAULT 0,
+  Meta: String(200),
+  ResponseBody: String(unlimited),
+  ResponseHeaders: String(unlimited),
+  SentRequest: String(unlimited),
+  HasFile: Boolean DEFAULT false,
+  ShowAllFields: Boolean DEFAULT false
+);
+
+/** A path or query parameter. */
+CREATE OR MODIFY NON-PERSISTENT ENTITY DarwinPlayground.ParamRow (
+  Sort: Integer,
+  Name: String(200),
+  Location: String(20),
+  Info: String(1000),
+  Required: Boolean DEFAULT false,
+  Enabled: Boolean DEFAULT false,
+  Value: String(unlimited)
+);
+
+/** A request header. */
+CREATE OR MODIFY NON-PERSISTENT ENTITY DarwinPlayground.HeaderRow (
+  Sort: Integer,
+  Enabled: Boolean DEFAULT true,
+  Key: String(500),
+  Value: String(unlimited),
+  Source: Enumeration(DarwinPlayground.HeaderSource)
+);
+
+/** A form or multipart field. */
+CREATE OR MODIFY NON-PERSISTENT ENTITY DarwinPlayground.FieldRow (
+  Sort: Integer,
+  Name: String(200),
+  FieldType: Enumeration(DarwinPlayground.FieldType),
+  Info: String(1000),
+  Required: Boolean DEFAULT false,
+  Enabled: Boolean DEFAULT true,
+  Value: String(unlimited)
+);
+
+/** The file of a multipart request. */
+CREATE OR MODIFY PERSISTENT ENTITY DarwinPlayground.UploadFile EXTENDS System.FileDocument (
+  FieldName: String(200) DEFAULT 'file'
+);
+
+/** A binary answer, to download. */
+CREATE OR MODIFY PERSISTENT ENTITY DarwinPlayground.ResponseFile EXTENDS System.FileDocument (
+  Note: String(200)
+);
+
+/** A newer OpenAPI spec to import. */
+CREATE OR MODIFY PERSISTENT ENTITY DarwinPlayground.SpecUpload EXTENDS System.FileDocument (
+  Note: String(200)
+);
+
+CREATE OR MODIFY ASSOCIATION DarwinPlayground.Request_Operation
+  FROM DarwinPlayground.Request TO DarwinPlayground.Operation
+  TYPE Reference;
+CREATE OR MODIFY ASSOCIATION DarwinPlayground.ParamRow_Request
+  FROM DarwinPlayground.ParamRow TO DarwinPlayground.Request
+  TYPE Reference;
+CREATE OR MODIFY ASSOCIATION DarwinPlayground.HeaderRow_Request
+  FROM DarwinPlayground.HeaderRow TO DarwinPlayground.Request
+  TYPE Reference;
+CREATE OR MODIFY ASSOCIATION DarwinPlayground.FieldRow_Request
+  FROM DarwinPlayground.FieldRow TO DarwinPlayground.Request
+  TYPE Reference;
+CREATE OR MODIFY ASSOCIATION DarwinPlayground.Request_UploadFile
+  FROM DarwinPlayground.Request TO DarwinPlayground.UploadFile
+  TYPE Reference;
+CREATE OR MODIFY ASSOCIATION DarwinPlayground.Request_ResponseFile
+  FROM DarwinPlayground.Request TO DarwinPlayground.ResponseFile
+  TYPE Reference;
+
+CREATE OR MODIFY MODULE ROLE DarwinPlayground.Admin DESCRIPTION 'Composes and sends Darwin requests and edits the settings';
+
+GRANT CREATE, READ *, WRITE * ON ENTITY DarwinPlayground.Settings TO DarwinPlayground.Admin;
+GRANT READ * ON ENTITY DarwinPlayground.Operation TO DarwinPlayground.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY DarwinPlayground.Request TO DarwinPlayground.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY DarwinPlayground.ParamRow TO DarwinPlayground.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY DarwinPlayground.HeaderRow TO DarwinPlayground.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY DarwinPlayground.FieldRow TO DarwinPlayground.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY DarwinPlayground.UploadFile TO DarwinPlayground.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY DarwinPlayground.ResponseFile TO DarwinPlayground.Admin;
+GRANT CREATE, DELETE, READ *, WRITE * ON ENTITY DarwinPlayground.SpecUpload TO DarwinPlayground.Admin;

@@ -65,6 +65,11 @@ dynamictext day  (content: '{1}', contentparams: ({1} = DueOn format (dateFormat
 > (MDL-WIDGET04), MxBuild fails with CE0720, and Studio Pro throws a
 > NullReferenceException when the widget is opened. Bind every placeholder, or use
 > a plain static `content: 'text'`.
+>
+> `{1} = <unbound>` is what `describe` prints for a parameter that exists but has
+> no binding (building blocks are full of them). It parses back and writes the
+> parameter unbound, so describe -> exec round-trips — but mxbuild still reports
+> CE0402 "No value specified." until it is bound. Do not author it in new MDL.
 
 ### LABEL Widget
 
@@ -121,12 +126,14 @@ describe icon collection Atlas_Core.Atlas_Filled;   -- every icon + its referenc
 - `action: save changes close page` - Save and close page
 - `action: cancel changes` - Cancel changes
 - `action: close page` - Close the page
-- `action: delete` - Delete object
+- `action: delete` - Delete the enclosing data container's object
+- `action: delete $grid1` - Delete grid1's selection: the form for a button in a data grid's `controlbar`, which has no context object (bare `delete` there is CE7005; check reports MDL-PAGEDEL01). The grid needs `itemSelection: Single` or `Multi`, or mx check reports CE7001. `delete $Param` deletes an object parameter of the page or snippet
 - `action: call microflow Module.MicroflowName` - Call microflow
 - `action: call microflow Module.MicroflowName(Param = $value)` - Call microflow with parameters
 - `action: call nanoflow Module.NanoflowName` - Call nanoflow (client-side)
 - `action: call nanoflow Module.NanoflowName(Param = $value)` - Call nanoflow with parameters
 - `action: call microflow Module.Delete(Obj = $currentObject) with (Confirmation: 'Delete this?', ProgressBar: Blocking)` - Ask for confirmation and show a progress bar. The `with ( … )` settings: `DisabledDuringExecution` (any action, default `true`), `ProgressBar` (`None`/`NonBlocking`/`Blocking`), `ProgressMessage`, `Confirmation`, `ProceedCaption`, `CancelCaption` (flow calls), `Asynchronous`, `FormValidations` (`All`/`Widget`/`None`, microflow calls only)
+- `action: call microflow Module.GetVehicle returns (Brand = $ActionReturnValue/Brand, $result = $ActionReturnValue)` - Map the flow's return value back onto the page (Studio Pro's "Return value mappings", Mendix 11.5+). Target = source: a bare target is an attribute of the enclosing data container's object (needs 11.15 — mx 11.13/11.14 report CE7006), `$name` a page variable; the source is `$ActionReturnValue`, `$ActionReturnValue/Attr` or an expression. Goes before `with ( … )`
 - `action: open link 'https://example.com'` - Open a fixed web address
 - `action: open link $currentObject/URL` - Open the address held in an attribute of the enclosing data container's object (inside a data container only; not over an association)
 - **Every parameter needs an argument, or an enclosing data container of its
@@ -163,11 +170,18 @@ describe icon collection Atlas_Core.Atlas_Filled;   -- every icon + its referenc
   An invented keyword (`action: totally_made_up`) did the same. Use
   `action: nothing` when a control really is meant to be inert, so a dead one
   always means a mistake.
-- The same forms serve `onclick:` (an alias of `action:`) and `onchange:`.
+- The same forms serve `onclick:` (an alias of `action:`), `onchange:`, and a
+  textbox's `OnEnterKeyPress:` (Studio Pro's "On enter key press" — a search box
+  that searches on Enter). Only a textbox has that one; on a textarea or any
+  other widget it is refused, because Mendix stores it nowhere else.
+- Every input widget also takes `OnEnter:` and `OnLeave:` — Studio Pro's "On
+  enter" / "On leave", focus moving into and out of the widget (not the Enter
+  key) — with the same forms.
 
 **Button Styles:** `default`, `primary`, `success`, `info`, `warning`, `danger`, `inverse`
 - Case-insensitive (`primary` and `Primary` both work).
 - These are the only values Mendix recognizes — anything else (a typo, or `secondary`/`link`, which Mendix has no button style for) is rejected by `mxcli check` (MDL-WIDGET02). Previously an unknown value was silently rendered as `btn-default`.
+- A **pluggable** widget that declares a property of its own named `buttonStyle` (PlatformDesignSystem's `pdsbutton`: `fill`, `fillBlue`, `outline`, …) takes its own values instead; the same holds for its own `caption`, `label`, `icon` and `tooltip` — in `create page`, `alter page … set` and `check` alike. `mxcli describe page` prints them as the widget stores them.
 
 **Examples:**
 ```sql
@@ -329,7 +343,9 @@ datagrid gridName (
 | `Draggable` | `true`, `false` | `true` | Can reorder column |
 | `Hidable` | `yes`, `hidden`, `no` | `yes` | Can hide column |
 | `ColumnWidth` | `autofill`, `autoFit`, `manual` | `autofill` | Column width mode |
-| `Size` | integer (px) | `1` | Width in pixels — only under `ColumnWidth: manual`. Any other width hides it, so it must stay `1` (CE0463 otherwise): an `ALTER PAGE … SET (ColumnWidth: autoFill)` puts it back at `1` itself, and `SET (ColumnWidth: autoFill, Size: 220)` is refused |
+| `Size` | integer (weight) | `1` | A **relative weight, not pixels** — only under `ColumnWidth: manual`. Data grid 2 renders it as `<Size>fr` beside `1fr` for every `autoFill` column, so `Size: 220` takes 220 shares of the free width against one share per autoFill column: the others collapse (mendixlabs/mxcli#1519). Use small ratios (`Size: 2` = twice an autoFill column). For a width in pixels use `minWidthLimit` below. Any width but manual hides `Size`, so it must stay `1` (CE0463 otherwise): an `ALTER PAGE … SET (ColumnWidth: autoFill)` puts it back at `1` itself, and `SET (ColumnWidth: autoFill, Size: 220)` is refused |
+| `minWidth` | `auto`, `minContent`, `manual` | `auto` | Only under `ColumnWidth: autoFit`, which renders `minmax(<minimum>, auto)`: `manual` takes the minimum from `minWidthLimit` |
+| `minWidthLimit` | integer (px) | `100` | The minimum width **in pixels**, under `ColumnWidth: autoFit, minWidth: manual` — the pixel option `Size` is not |
 | `visible` | expression string | `true` | Column-level visibility — hides/shows the whole column, so use page variables, NOT `$currentObject` (per-object widget visibility is different — see "Conditional Visibility and Editability") |
 | `DynamicCellClass` | expression string | (empty) | Dynamic CSS class per cell |
 | `tooltip` | text string | (empty) | Cell tooltip text |
@@ -359,7 +375,7 @@ column (
   Alignment: right, WrapText: true,
   Sortable: false, Resizable: false,
   Hidable: hidden,
-  ColumnWidth: manual, Size: 150,
+  ColumnWidth: manual, Size: 2,      -- a weight: twice an autoFill column
   DynamicCellClass: if($currentObject/Price > 100) then 'highlight' else '' ,
   tooltip: 'Price in USD'
 )
@@ -401,6 +417,7 @@ column (caption: 'Actions') {
 | `datasource: $Variable` | Variable bound (requires DATAVIEW parent with entity) |
 | `datasource: microflow Module.GetData` | Microflow datasource with **no parameters** — the name alone |
 | `datasource: microflow Module.GetData(Param = $Param)` | Microflow datasource **with** parameters — one **named** argument per parameter, required. Mendix does not auto-map an object in scope, so leaving it out is **CE1571**. The positional form `GetData($Param)` is refused: write `Param = …` naming the parameter |
+| `datasource: microflow Module.GetData with (FormValidations: None)` | The source call's FormValidations (`All` default, `Widget`, `None`) — the only setting a data source takes; the others are an action's and are refused |
 | `datasource: nanoflow Module.GetData` | Nanoflow datasource (client-side, no server roundtrip) — same rule: the name alone only when it takes no parameters |
 | `datasource: selection widgetName` | Listen to selection from another widget |
 | `datasource: association path` | Retrieve by association from context (ByAssociation) |
@@ -411,6 +428,8 @@ column (caption: 'Actions') {
 > **A list widget needs an association that yields a list.** A list view, data grid or gallery over `$currentObject/M.Assoc` is CE8812 ("A grid association path must result in a list") when the association is a Reference followed from its FROM entity, or a Reference with owner Both from either end (one-to-one). Use a data view for the single object, or a ReferenceSet. `check` reports it as MDL-ASSOCDS01. The reverse of a default Reference (from the TO entity) is a list and fine.
 
 > **A view entity's association is one-way for a page.** The association a view entity derives from its OQL (`select c.ID as Stats_Customer`) can be followed from the view entity only. A data source that follows it from the entity it points at, in any widget and at any hop (`database from $currentObject/M.Stats_Customer/M.Stats`, `$currentObject/M.Stats_Customer`), is CE8812 "Entity 'M.Customer' has no association 'M.Stats_Customer'". Query the view entity instead: `datasource: database M.Stats where [M.Stats_Customer = $currentObject]`. `check` reports it as MDL-ASSOCDS02. A microflow `retrieve … from $Cust/M.Stats_Customer` is accepted.
+
+> **Each hop starts where the path is.** The first association must have the context entity (or a generalization of it) at one end, and each later one the entity the previous hop arrives at. `$Order/M.Flag_Account/M.Flag` from an Order names an association between Flag and Account, which cannot be followed from an Order; `check` reports it as MDL-ASSOCDS03 and `exec` refuses it.
 
 **With WHERE and SORT BY (inline in DataSource):**
 ```sql
@@ -539,8 +558,8 @@ picker with `alter page … { set (DateFormat: DateTime) on dpStart; }`.
 ```sql
 textbox tbAmount (label: 'Amount', attribute: Amount, DecimalPrecision: 2, GroupDigits: true)
 ```
-A text box binds no dates (CE2421), so `DateFormat` on it is dropped and warned about
-(MDL-WIDGET07), as on any widget other than a date picker.
+A text box binds no dates (CE2421), so it does not take `DateFormat`: under `mdl 1;`
+it is refused (MDL-WIDGET52), as on any widget other than a date picker.
 
 **COMBOBOX** - Combo box (pluggable widget):
 ```sql
@@ -562,6 +581,54 @@ combobox cmbCustomer (label: 'Customer', Association: Order_Customer, datasource
 --   optionsSourceAssociationCaptionType: expression,
 --   optionsSourceAssociationCaptionExpression: '$currentObject/Name'
 -- Enumeration mode (no datasource) has no caption and needs none.
+
+-- Database mode: options from a datasource of their own; the chosen option's
+-- value is stored on an attribute of the enclosing object. Selected by naming
+-- `optionsSourceDatabaseDataSource` — the generic `datasource:` clause selects
+-- association mode instead. `Attribute:` is the target (String, Integer, Long
+-- or Enumeration, else CE7247 — MDL-WIDGET39 with -p), `CaptionAttribute:` the
+-- option caption, and `optionsSourceDatabaseValueAttribute:` the option's
+-- attribute whose value is stored.
+combobox cbCode (label: 'Code', optionsSourceDatabaseDataSource: microflow MyModule.DS_Codes,
+  attribute: Code, CaptionAttribute: Name, optionsSourceDatabaseValueAttribute: Code)
+-- WRONG: a target attribute with no value attribute — MDL-WIDGET16, CE0642
+-- "Property 'Value' is required." Without `attribute:` the combo box only
+-- selects and needs no value attribute. No caption is CE0642 'Caption', as in
+-- association mode (expression caption: optionsSourceDatabaseCaptionType /
+-- optionsSourceDatabaseCaptionExpression). `optionsSourceDatabaseItemSelection:
+-- Multi` selects several and hides both the target and the value attribute.
+
+-- Events, in every mode. `OnChange:` is the change action (the mode's own slot:
+-- onChangeEvent, or onChangeDatabaseEvent in database mode); the other three
+-- are named by their key. onChangeFilterInputEvent fires as the user types.
+combobox cbCountry (label: 'Country', attribute: Country,
+  OnChange: call microflow MyModule.ACT_CountryChanged,
+  onEnterEvent: call nanoflow MyModule.NAV_Focus, onLeaveEvent: call nanoflow MyModule.NAV_Blur,
+  onChangeFilterInputEvent: call microflow MyModule.ACT_Search)
+
+-- Custom content: show more than one attribute per option. The block is the
+-- MODE's slot — `optionssourceassociationcustomcontent` in association mode,
+-- `optionssourcedatabasecustomcontent` in database mode — and its widgets bind
+-- to the OPTION entity (here Customer), not to the object being edited.
+combobox cmbCustomer (label: 'Customer', Association: Order_Customer, datasource: database MyModule.Customer,
+  CaptionAttribute: Name, optionsSourceAssociationCustomContentType: 'yes') {
+  optionssourceassociationcustomcontent {
+    dynamictext txtOption (Content: '{1} ({2})', ContentParams: ({1} = Name, {2} = City))
+  }
+}
+-- The block with the type left out writes 'yes'; 'listItem' shows the content
+-- in the list only.
+-- WRONG: the other mode's block (MDL-WIDGET30 names the right one); any block
+-- on an enumeration combo box, which has no custom content.
+-- WRONG: the type 'yes' or 'listItem' with no block — MDL-WIDGET53, CE0642
+-- "Property 'Custom content' is required."; a block under type 'no' — hidden,
+-- never shown (CE0463), also MDL-WIDGET53.
+```
+
+**BARCODESCANNER** - Barcode scanner (pluggable widget): `Attribute:` receives
+the scanned value; `onDetect:` runs once a code is detected.
+```sql
+barcodescanner bsCode (attribute: Code, onDetect: call microflow MyModule.ACT_Scanned)
 ```
 
 ### DataView with Form Layout
@@ -656,6 +723,14 @@ gallery cards (datasource: database Module.Product, selection: Single, onClickTr
 }
 ```
 `onSelectionChange:` and `onConfigurationChange:` take an action the same way.
+
+**An enumeration setting takes one of the widget's keys** — `onClickTrigger`
+is `single` or `double`, `pagination` is `buttons`, `virtualScrolling` or
+`loadMore`; `describe widget type <keyword>` lists every property's keys. Any
+case is accepted and written as the key (the widget compares keys exactly: a
+stored `Double` matched neither trigger, so the row action never ran). A value
+the widget declares no key for is refused under `mdl 1;` (MDL-WIDGET08), and
+written as given with the MDL-V1-WIDGETENUM warning without the header.
 
 ### Filter Widgets
 
@@ -855,8 +930,10 @@ auto units and a responsive image — which `describe page` also omits, so a
 round trip neither loses them nor invents them.
 
 **CE0582** is reported for `staticimage` wherever it appears, by any app running
-the React client — which Mendix added in **10.7** and which is the only client on
-11, so this is not a Mendix 11 rule. The replacement is the pluggable `image`
+the React client — which Mendix added in **10.7**. A Mendix 11 app can still run the
+classic client (Web UI → `UseOptimizedClient` is `No` or `MigrationMode`), where these
+widgets build clean, and there MPR012 is an info-level "convert before switching" note
+instead of a warning. The replacement is the pluggable `image`
 widget, which takes the same `Image:`; Studio Pro offers the conversion from the
 CE0582 error's context menu. mxcli still writes it, because round-tripping a
 model that already contains one is the point — and `mxcli lint` reports it as
@@ -1180,14 +1257,18 @@ pass parameters" changes the rendering for no reason (mendixlabs/mxcli#1082).
 **A data container's name is a variable only *below* it.** `$dvOrder` reads data
 view `dvOrder`'s object from a data view, list or grid nested inside it. In the
 container's own context — directly inside it, through plain containers, or in the
-control bar of a grid inside it — the object is `$currentObject`, and
-`$dvOrder` is **CE0117** "Error(s) in expression." (`mxcli check` reports
-MDL-BUTTON02). That holds for every slot evaluated there, not only action
-arguments: a nested widget's microflow data-source arguments, `Visible:`,
-`Editable:` and `DynamicClasses:` (CE0117), and a nested list's XPath `where`
-(**CE0161**). The same goes for a list view, gallery or grid read by its own
-name from its item or row. A grid's own name *is* valid from its control bar —
-that is the selection, above (mendixlabs/mxcli#1324).
+control bar of a grid inside it — the object is `$currentObject`, and reading
+`$dvOrder` in an expression there (`$dvOrder/Total`) is **CE0117** "Error(s) in
+expression." (`mxcli check` reports MDL-BUTTON02). That holds for every
+expression evaluated there: an action argument such as `$dvOrder/Total`,
+`Visible:`, `Editable:` and `DynamicClasses:` (CE0117), and a nested list's
+XPath `where` (**CE0161**). The same goes for a list view, gallery or grid read
+by its own name from its item or row (mendixlabs/mxcli#1324).
+
+Passing the bare name as an action or data-source argument, `Order = $dvOrder`,
+is fine: it is stored as a variable reference, not expression text, and builds
+clean (measured on 11.12.6 and 11.14.0, ako/mxcli#2149). A grid's own name is
+also valid from its control bar — that is the selection, above.
 
 ### Charts (Charts.mpk — ColumnChart / BarChart / AreaChart / PieChart)
 
@@ -1226,9 +1307,12 @@ Notes:
   widget-version drift (embedded template vs the installed `Charts.mpk`), even for a
   chart with no series. Clear it with **`mxcli fix widgets -p app.mpr`**, which applies
   the widget normalization to the project and keeps your storage format.
-  `mxcli docker check`/`build` normalize only a **temporary copy**: the check then
-  passes while the stored project still fails MxBuild and `mxcli run --local` with
-  CE0463. `docker check --no-update-widgets` checks the project as stored.
+  `mxcli docker check` checks the stored project and labels each such CE0463
+  `stale widget definition — mxcli fix widgets fixes it`; a CE0463 labelled
+  `persists after update-widgets` is not drift, and `fix widgets` will not clear it.
+  `docker build` and `docker check --update-widgets` normalize only a **temporary
+  copy**, so they pass while the stored project still fails MxBuild and
+  `mxcli run --local` with CE0463.
   **Do NOT run bare `mx update-widgets` on an MPRv2 project** (one with an
   `mprcontents/` folder — everything `mxcli new` creates). `mx update-widgets` rewrites
   the project into the single-file v1 format and **deletes `mprcontents/`**, which

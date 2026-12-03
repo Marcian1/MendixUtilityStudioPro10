@@ -12,11 +12,11 @@ description: "Commit, branch and push a Mendix project in git the way Studio Pro
 |---|---|
 | 35-41 | The rule: let Studio Pro do version control when it can |
 | 42-55 | Branches: create them on the server |
-| 56-78 | Commit from the agent |
-| 79-93 | Push the branch and the notes together, and soon |
-| 94-106 | Never rewrite or merge model history with git |
-| 107-117 | Reading what Studio Pro recorded |
-| 118-126 | Checklist |
+| 56-101 | Commit from the agent |
+| 102-116 | Push the branch and the notes together, and soon |
+| 117-138 | Never rewrite or merge model history with git |
+| 139-149 | Reading what Studio Pro recorded |
+| 150-158 | Checklist |
 
 <!-- /skill-index -->
 # Working with Git on a Mendix Team Server Project
@@ -55,6 +55,21 @@ Suggest that first. Everything below is for committing from the agent.
 
 ## Commit from the agent
 
+The one command does it all — hashes, staging, commit, the note:
+
+```bash
+mxcli git commit -m "<what changed for the user>" -p app.mpr
+```
+
+It repairs ContentsHash mismatches from the files first (MISSING/ORPHAN refuse
+the commit), stages everything and unstages the files Studio Pro never commits
+(`project-settings.user.json`, `*.mpr.lock`, `*.mpr.bak`, `.mendix-cache/`,
+`deployment/`, `theme-cache/`, `.mxcli/`), commits, and attaches the note. Add
+`--push` to push the branch and the notes ref together; `--dry-run` stages,
+reports and unstages without committing. Refused while the `.mpr.lock` exists.
+
+The manual equivalent, one step at a time:
+
 ```bash
 mxcli fix hashes -p app.mpr                     # unit index matches the files (exit 0)
 git add App.mpr mprcontents <other source you changed>
@@ -63,7 +78,11 @@ mxcli git note -p app.mpr --write               # attach the mx_metadata note
 ```
 
 - Stage `App.mpr`, `mprcontents/` and the source you changed (`theme/`,
-  `javasource/`, `javascriptsource/`, `widgets/`, `mdlsource/`). Never stage
+  `javasource/`, `javascriptsource/`, `widgets/`, `mdlsource/`). A Java or
+  JavaScript action's body is in `javasource/` or `javascriptsource/`, not in
+  the model; `exec` names every such file it wrote, moved or removed
+  (`Wrote javasource/…`) and ends with `Files changed outside the model: N (…)`
+  — stage each of them. Never stage
   `project-settings.user.json`, `*.mpr.lock`, `*.mpr.bak`, `.mendix-cache/`,
   `deployment/`, `theme-cache/` or `.mxcli/`; Mendix's `.gitignore` already
   excludes most of them.
@@ -75,6 +94,10 @@ mxcli git note -p app.mpr --write               # attach the mx_metadata note
   so run it after committing. It never overwrites a note Studio Pro wrote
   (`--force` does) and it does replace Studio Pro's placeholders. Without
   `--write` it only previews.
+- A repository that has known only plain git may drift further: missing
+  `mendix.*`/`core.autocrlf` local config, an SSH remote Studio Pro cannot
+  use, notes missing or malformed across history. `mxcli git doctor` reports
+  all of it in one pass and `--fix` repairs it.
 
 ## Push the branch and the notes together, and soon
 
@@ -93,11 +116,20 @@ git push origin <branch> refs/notes/mx_metadata
 
 ## Never rewrite or merge model history with git
 
-- **No `git merge`, `rebase` or `cherry-pick` of model changes.** The `.mpr` is
-  a SQLite file; git cannot merge it, and a textual merge of `mprcontents/`
-  leaves an index that does not match the files. Studio Pro has a model-aware
-  merge: **Version Control › Merge Changes Here** (*Merge feature branch* or
-  *Cherry Pick*). Studio Pro's history on Team Server is linear for that reason.
+- **No plain `git merge`, `rebase` or `cherry-pick` of model changes.** The
+  `.mpr` is a SQLite file; git cannot merge it (every two-sided model change
+  is a binary conflict), and a textual merge of `mprcontents/` leaves an
+  index that does not match the files. Model-aware merging exists in two
+  forms: **`mxcli git merge <ref>`** from the command line (it hands the
+  conflict to `mx merge` over the three revisions' project files — Studio
+  Pro's own engine, Linux devcontainers included — and commits the resolved
+  model as a normal merge commit with the note), and **Version
+  Control › Merge Changes Here** in Studio Pro (*Merge feature branch* or
+  *Cherry Pick*) — which is also where the conflicts mx cannot auto-resolve
+  go. A conflict `mxcli git merge` cannot resolve — and an engine failure —
+  aborts the merge cleanly; nothing is left half-done.
+  Studio Pro's history on Team Server is linear for a reason: do not "fix"
+  a conflicted model merge by hand-editing files.
 - **No `--amend` or force-push of a pushed commit.** Before pushing, an amend is
   fine: the `notes.rewriteRef` Studio Pro puts in `.git/config` carries the
   note. Re-run `mxcli git note --write` anyway; it is cheap.

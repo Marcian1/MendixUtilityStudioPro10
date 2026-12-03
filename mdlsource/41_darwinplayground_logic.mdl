@@ -1,0 +1,418 @@
+mdl 1;
+
+-- DarwinPlayground logic. Java actions are one-line calls into javasource/darwinplayground/implementation.
+-- Flows are flat and small on purpose.
+
+/** Replaces the operation catalog with the operations of an OpenAPI spec: the uploaded file, or the one shipped with the module when empty. Returns a message; a message starting with ! is a failure and nothing was replaced. */
+CREATE OR MODIFY JAVA ACTION DarwinPlayground.JA_ImportSpec(
+  SpecUpload: DarwinPlayground.SpecUpload
+) RETURNS String
+AS $$
+try {
+	long count = darwinplayground.implementation.SpecImporter.importSpec(getContext(), SpecUpload == null ? null : SpecUpload.getMendixObject());
+	return count + " operations imported.";
+} catch (Exception e) {
+	String reason = String.valueOf(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+	reason = reason.lines().findFirst().orElse(reason).trim();
+	return "!" + (reason.length() > 300 ? reason.substring(0, 300) : reason);
+}
+$$;
+
+/** First fill of a new request. */
+CREATE OR MODIFY JAVA ACTION DarwinPlayground.JA_InitRequest(
+  Request: DarwinPlayground.Request NOT NULL,
+  Settings: DarwinPlayground.Settings NOT NULL
+) RETURNS Boolean
+AS $$
+darwinplayground.implementation.Console.init(getContext(), Request.getMendixObject(), Settings.getMendixObject());
+return true;
+$$;
+
+/** Copies the chosen operation into the request. */
+CREATE OR MODIFY JAVA ACTION DarwinPlayground.JA_ApplyOperation(
+  Request: DarwinPlayground.Request NOT NULL,
+  Settings: DarwinPlayground.Settings NOT NULL
+) RETURNS Boolean
+AS $$
+darwinplayground.implementation.Console.applyOperation(getContext(), Request.getMendixObject(), Settings.getMendixObject());
+return true;
+$$;
+
+/** Moves the URL to the other base address and drops the other sign-in headers. */
+CREATE OR MODIFY JAVA ACTION DarwinPlayground.JA_SwitchRoute(
+  Request: DarwinPlayground.Request NOT NULL,
+  Settings: DarwinPlayground.Settings NOT NULL
+) RETURNS Boolean
+AS $$
+darwinplayground.implementation.Console.switchRoute(getContext(), Request.getMendixObject(), Settings.getMendixObject());
+return true;
+$$;
+
+/** Rebuilds the preview, hint, target and token states. */
+CREATE OR MODIFY JAVA ACTION DarwinPlayground.JA_Refresh(
+  Request: DarwinPlayground.Request NOT NULL,
+  Settings: DarwinPlayground.Settings NOT NULL
+) RETURNS Boolean
+AS $$
+darwinplayground.implementation.Console.refresh(getContext(), Request.getMendixObject(), Settings.getMendixObject());
+return true;
+$$;
+
+/** Signs in when asked to, sends the request and puts the answer on it. */
+CREATE OR MODIFY JAVA ACTION DarwinPlayground.JA_Send(
+  Request: DarwinPlayground.Request NOT NULL,
+  Settings: DarwinPlayground.Settings NOT NULL
+) RETURNS Boolean
+AS $$
+darwinplayground.implementation.Sender.send(getContext(), Request.getMendixObject(), Settings.getMendixObject());
+return true;
+$$;
+
+/** Keeps the OTDS ticket the browser fetched and puts it in the OTDSTicket header. */
+CREATE OR MODIFY JAVA ACTION DarwinPlayground.JA_SetOtdsTicket(
+  Request: DarwinPlayground.Request NOT NULL,
+  Settings: DarwinPlayground.Settings NOT NULL,
+  Ticket: String NOT NULL
+) RETURNS Boolean
+AS $$
+darwinplayground.implementation.Auth.setOtdsTicket(getContext(), Request.getMendixObject(), Settings.getMendixObject(), Ticket);
+return true;
+$$;
+
+/** Gets an IGAM access token and puts it in the Authorization header. Returns an error text, or empty. */
+CREATE OR MODIFY JAVA ACTION DarwinPlayground.JA_GetIgamToken(
+  Request: DarwinPlayground.Request NOT NULL,
+  Settings: DarwinPlayground.Settings NOT NULL
+) RETURNS String
+AS $$
+return darwinplayground.implementation.Auth.getIgamToken(getContext(), Request.getMendixObject(), Settings.getMendixObject());
+$$;
+
+/** Gets a service account ticket and puts it in the OTCSTicket header. Returns an error text, or empty. */
+CREATE OR MODIFY JAVA ACTION DarwinPlayground.JA_GetServiceTicket(
+  Request: DarwinPlayground.Request NOT NULL,
+  Settings: DarwinPlayground.Settings NOT NULL
+) RETURNS String
+AS $$
+return darwinplayground.implementation.Auth.getServiceTicket(getContext(), Request.getMendixObject(), Settings.getMendixObject());
+$$;
+
+/** Fetches the OTDS ticket with the browser's own OTDS session, as the Atlas playground does. Returns the ticket, or '!' and the problem. */
+CREATE OR MODIFY JAVASCRIPT ACTION DarwinPlayground.JS_GetOtdsTicket(
+  Url: String NOT NULL
+) RETURNS String
+AS $$
+try {
+    const response = await fetch(url, { credentials: "include", headers: { accept: "application/json" } });
+    if (!response.ok) {
+        return "!OTDS answered HTTP " + response.status + ".";
+    }
+    const answer = await response.json();
+    return answer.ticket ? answer.ticket : "!The OTDS answer has no ticket.";
+} catch (error) {
+    return "!OTDS could not be reached from this browser (" + error.message + "). Check the OTDS ticket URL in Settings, your OTDS sign-in and CORS.";
+}
+$$;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.DS_Settings;
+/** The single settings object, created for the local mock the first time. */
+CREATE MICROFLOW DarwinPlayground.DS_Settings ()
+RETURNS DarwinPlayground.Settings AS $Result
+BEGIN
+  RETRIEVE $Existing FROM DarwinPlayground.Settings FIRST;
+  IF $Existing != empty THEN
+    RETURN $Existing;
+  END IF;
+  $Created = CREATE DarwinPlayground.Settings (
+    Name = 'Local mock',
+    TimeoutSeconds = 60,
+    GatewayBaseUrl = 'http://localhost:9191/gateway/INT-DARWIN-PP-DOCMGMREST/1.0',
+    DarwinBaseUrl = 'http://localhost:9191',
+    OtdsUrl = 'http://localhost:9191/otdsws/rest/authentication/headers',
+    IgamTokenUrl = 'http://localhost:9191/igam/token',
+    IgamMethod = DarwinPlayground.IgamMethod.ClientCredentials,
+    IgamScope = 'darwin',
+    IgamGrantType = 'client_credentials',
+    IgamClientCredentials = 'bW9jay1jbGllbnQ6bW9jay1zZWNyZXQ=',
+    IgamAssertionType = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer');
+  COMMIT $Created;
+  RETURN $Created;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ASU_DarwinPlayground;
+/** Add to the app after-startup: creates the settings and imports the shipped spec once. */
+CREATE MICROFLOW DarwinPlayground.ASU_DarwinPlayground ()
+RETURNS Boolean AS $Ok
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  RETRIEVE $Operation FROM DarwinPlayground.Operation FIRST;
+  IF $Operation != empty THEN
+    RETURN true;
+  END IF;
+  $Imported = CALL JAVA ACTION DarwinPlayground.JA_ImportSpec(SpecUpload = empty);
+  RETURN true;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.DS_Request;
+/** A new request for the console page. */
+CREATE MICROFLOW DarwinPlayground.DS_Request ()
+RETURNS DarwinPlayground.Request AS $Request
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  $Request = CREATE DarwinPlayground.Request (
+    HttpMethod = DarwinPlayground.HttpMethod.GET,
+    Route = DarwinPlayground.Route.Gateway,
+    AutoSignIn = true,
+    BodyType = DarwinPlayground.BodyType.NoBody);
+  $Done = CALL JAVA ACTION DarwinPlayground.JA_InitRequest(Request = $Request, Settings = $Settings);
+  RETURN $Request;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.SUB_Request_Refresh;
+/** Updates the preview and the states on the page. */
+CREATE MICROFLOW DarwinPlayground.SUB_Request_Refresh ($Request: DarwinPlayground.Request)
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  $Done = CALL JAVA ACTION DarwinPlayground.JA_Refresh(Request = $Request, Settings = $Settings);
+  CHANGE $Request () REFRESH;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Request_ApplyOperation;
+/** The operation drop-down changed. */
+CREATE MICROFLOW DarwinPlayground.ACT_Request_ApplyOperation ($Request: DarwinPlayground.Request)
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  $Done = CALL JAVA ACTION DarwinPlayground.JA_ApplyOperation(Request = $Request, Settings = $Settings);
+  CHANGE $Request () REFRESH;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Request_SwitchRoute;
+/** Gateway or Darwin direct was picked. */
+CREATE MICROFLOW DarwinPlayground.ACT_Request_SwitchRoute ($Request: DarwinPlayground.Request)
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  $Done = CALL JAVA ACTION DarwinPlayground.JA_SwitchRoute(Request = $Request, Settings = $Settings);
+  CHANGE $Request () REFRESH;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Request_Send;
+/** Sends the request. */
+CREATE MICROFLOW DarwinPlayground.ACT_Request_Send ($Request: DarwinPlayground.Request)
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  $Done = CALL JAVA ACTION DarwinPlayground.JA_Send(Request = $Request, Settings = $Settings);
+  CHANGE $Request () REFRESH;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Request_ApplyOtds;
+/** Keeps the ticket the browser fetched. */
+CREATE MICROFLOW DarwinPlayground.ACT_Request_ApplyOtds ($Request: DarwinPlayground.Request, $Ticket: String)
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  $Done = CALL JAVA ACTION DarwinPlayground.JA_SetOtdsTicket(Request = $Request, Settings = $Settings, Ticket = $Ticket);
+  CHANGE $Request () REFRESH;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Request_GetIgamToken;
+/** Button Get IGAM token. */
+CREATE MICROFLOW DarwinPlayground.ACT_Request_GetIgamToken ($Request: DarwinPlayground.Request)
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  $Error = CALL JAVA ACTION DarwinPlayground.JA_GetIgamToken(Request = $Request, Settings = $Settings);
+  CHANGE $Request () REFRESH;
+  IF $Error != '' THEN
+    SHOW MESSAGE '{1}' TYPE Warning WITH ({1} = $Error);
+  END IF;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Request_GetServiceTicket;
+/** Button Get service ticket. */
+CREATE MICROFLOW DarwinPlayground.ACT_Request_GetServiceTicket ($Request: DarwinPlayground.Request)
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  $Error = CALL JAVA ACTION DarwinPlayground.JA_GetServiceTicket(Request = $Request, Settings = $Settings);
+  CHANGE $Request () REFRESH;
+  IF $Error != '' THEN
+    SHOW MESSAGE '{1}' TYPE Warning WITH ({1} = $Error);
+  END IF;
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.OCH_ParamRow_Value;
+/** Typing a value ticks a query parameter, clearing it unticks. */
+CREATE MICROFLOW DarwinPlayground.OCH_ParamRow_Value ($ParamRow: DarwinPlayground.ParamRow)
+BEGIN
+  RETRIEVE $Request FROM $ParamRow/DarwinPlayground.ParamRow_Request;
+  CHANGE $ParamRow (Enabled = if $ParamRow/Location = 'path' then true else $ParamRow/Value != empty and $ParamRow/Value != '') REFRESH;
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.OCH_ParamRow;
+/** A query parameter was ticked or unticked. */
+CREATE MICROFLOW DarwinPlayground.OCH_ParamRow ($ParamRow: DarwinPlayground.ParamRow)
+BEGIN
+  RETRIEVE $Request FROM $ParamRow/DarwinPlayground.ParamRow_Request;
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.OCH_HeaderRow;
+/** A header changed. */
+CREATE MICROFLOW DarwinPlayground.OCH_HeaderRow ($HeaderRow: DarwinPlayground.HeaderRow)
+BEGIN
+  RETRIEVE $Request FROM $HeaderRow/DarwinPlayground.HeaderRow_Request;
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.OCH_HeaderRow_Value;
+/** Typing a header value ticks the header, clearing it unticks. */
+CREATE MICROFLOW DarwinPlayground.OCH_HeaderRow_Value ($HeaderRow: DarwinPlayground.HeaderRow)
+BEGIN
+  RETRIEVE $Request FROM $HeaderRow/DarwinPlayground.HeaderRow_Request;
+  CHANGE $HeaderRow (Enabled = $HeaderRow/Value != empty and $HeaderRow/Value != '') REFRESH;
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.OCH_FieldRow_Value;
+/** Typing a value ticks the field. */
+CREATE MICROFLOW DarwinPlayground.OCH_FieldRow_Value ($FieldRow: DarwinPlayground.FieldRow)
+BEGIN
+  RETRIEVE $Request FROM $FieldRow/DarwinPlayground.FieldRow_Request;
+  CHANGE $FieldRow (Enabled = $FieldRow/Enabled or ($FieldRow/Value != empty and $FieldRow/Value != '')) REFRESH;
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.OCH_FieldRow;
+/** A field was ticked or unticked. A file needs Multipart, so ticking one switches the body type. */
+CREATE MICROFLOW DarwinPlayground.OCH_FieldRow ($FieldRow: DarwinPlayground.FieldRow)
+BEGIN
+  RETRIEVE $Request FROM $FieldRow/DarwinPlayground.FieldRow_Request;
+  IF $FieldRow/Enabled and $FieldRow/FieldType = DarwinPlayground.FieldType.File THEN
+    CHANGE $Request (BodyType = DarwinPlayground.BodyType.Multipart);
+  END IF;
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_HeaderRow_Remove;
+/** Removes the row. */
+CREATE MICROFLOW DarwinPlayground.ACT_HeaderRow_Remove ($HeaderRow: DarwinPlayground.HeaderRow)
+BEGIN
+  RETRIEVE $Request FROM $HeaderRow/DarwinPlayground.HeaderRow_Request;
+  DELETE $HeaderRow REFRESH;
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_FieldRow_Remove;
+/** Removes the row. */
+CREATE MICROFLOW DarwinPlayground.ACT_FieldRow_Remove ($FieldRow: DarwinPlayground.FieldRow)
+BEGIN
+  RETRIEVE $Request FROM $FieldRow/DarwinPlayground.FieldRow_Request;
+  DELETE $FieldRow REFRESH;
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Request_AddHeader;
+/** An empty header row of your own. */
+CREATE MICROFLOW DarwinPlayground.ACT_Request_AddHeader ($Request: DarwinPlayground.Request)
+BEGIN
+  $Row = CREATE DarwinPlayground.HeaderRow (Sort = 1000, Enabled = true, Source = DarwinPlayground.HeaderSource.Manual, DarwinPlayground.HeaderRow_Request = $Request);
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Request_AddField;
+/** An empty form field of your own. */
+CREATE MICROFLOW DarwinPlayground.ACT_Request_AddField ($Request: DarwinPlayground.Request)
+BEGIN
+  $Row = CREATE DarwinPlayground.FieldRow (Sort = 1000, Enabled = true, FieldType = DarwinPlayground.FieldType.Text, Info = 'added by you', DarwinPlayground.FieldRow_Request = $Request);
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Settings_Save;
+/** Saves; the very next call uses the new values. */
+CREATE MICROFLOW DarwinPlayground.ACT_Settings_Save ($Settings: DarwinPlayground.Settings, $Request: DarwinPlayground.Request)
+BEGIN
+  COMMIT $Settings REFRESH;
+  CLOSE PAGE;
+  CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $Request);
+END;
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_SpecUpload_Import;
+/** Replaces the operation list with the uploaded spec. */
+CREATE MICROFLOW DarwinPlayground.ACT_SpecUpload_Import ($SpecUpload: DarwinPlayground.SpecUpload)
+BEGIN
+  IF not($SpecUpload/HasContents) THEN
+    SHOW MESSAGE 'Choose a spec file and wait until it is uploaded.' TYPE Warning;
+    RETURN;
+  END IF;
+  $Result = CALL JAVA ACTION DarwinPlayground.JA_ImportSpec(SpecUpload = $SpecUpload);
+  IF startsWith($Result, '!') THEN
+    SHOW MESSAGE 'The spec was not imported and the operation list is unchanged: {1}' TYPE Warning WITH ({1} = substring($Result, 1));
+    RETURN;
+  END IF;
+  DELETE $SpecUpload;
+  CLOSE PAGE;
+  SHOW MESSAGE '{1}' TYPE Information WITH ({1} = $Result);
+END;
+
+DROP NANOFLOW IF EXISTS DarwinPlayground.NAN_Request_GetOtds;
+/** Button Get OTDS ticket: the browser fetches it. Returns false when that failed. */
+CREATE NANOFLOW DarwinPlayground.NAN_Request_GetOtds ($Request: DarwinPlayground.Request)
+RETURNS Boolean AS $Ok
+BEGIN
+  $Ticket = CALL JAVASCRIPT ACTION DarwinPlayground.JS_GetOtdsTicket(Url = $Request/OtdsUrl);
+  IF startsWith($Ticket, '!') THEN
+    SHOW MESSAGE '{1}' TYPE Warning WITH ({1} = substring($Ticket, 1));
+    RETURN false;
+  END IF;
+  CALL MICROFLOW DarwinPlayground.ACT_Request_ApplyOtds(Request = $Request, Ticket = $Ticket);
+  RETURN true;
+END;
+
+DROP NANOFLOW IF EXISTS DarwinPlayground.NAN_Request_EnsureOtds;
+/** Before sending: fetches the OTDS ticket when the gateway needs one and there is none valid. */
+CREATE NANOFLOW DarwinPlayground.NAN_Request_EnsureOtds ($Request: DarwinPlayground.Request)
+RETURNS Boolean AS $Ok
+BEGIN
+  IF not($Request/AutoSignIn) or $Request/Route != DarwinPlayground.Route.Gateway THEN
+    RETURN true;
+  END IF;
+  IF $Request/OtdsTicket != empty and $Request/OtdsTicket != '' and $Request/OtdsExpires > [%CurrentDateTime%] THEN
+    RETURN true;
+  END IF;
+  $Fetched = CALL NANOFLOW DarwinPlayground.NAN_Request_GetOtds(Request = $Request);
+  RETURN $Fetched;
+END;
+
+DROP NANOFLOW IF EXISTS DarwinPlayground.NAN_Request_Send;
+/** Button Send. */
+CREATE NANOFLOW DarwinPlayground.NAN_Request_Send ($Request: DarwinPlayground.Request)
+BEGIN
+  $SignedIn = CALL NANOFLOW DarwinPlayground.NAN_Request_EnsureOtds(Request = $Request);
+  IF not($SignedIn) THEN
+    RETURN;
+  END IF;
+  CALL MICROFLOW DarwinPlayground.ACT_Request_Send(Request = $Request);
+END;
+
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.DS_Settings TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.DS_Request TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.SUB_Request_Refresh TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Request_ApplyOperation TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Request_SwitchRoute TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Request_Send TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Request_ApplyOtds TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Request_GetIgamToken TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Request_GetServiceTicket TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.OCH_ParamRow_Value TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.OCH_ParamRow TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.OCH_HeaderRow TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.OCH_HeaderRow_Value TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.OCH_FieldRow_Value TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.OCH_FieldRow TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_HeaderRow_Remove TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_FieldRow_Remove TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Request_AddHeader TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Request_AddField TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Settings_Save TO DarwinPlayground.Admin;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_SpecUpload_Import TO DarwinPlayground.Admin;
+GRANT EXECUTE ON NANOFLOW DarwinPlayground.NAN_Request_GetOtds TO DarwinPlayground.Admin;
+GRANT EXECUTE ON NANOFLOW DarwinPlayground.NAN_Request_EnsureOtds TO DarwinPlayground.Admin;
+GRANT EXECUTE ON NANOFLOW DarwinPlayground.NAN_Request_Send TO DarwinPlayground.Admin;

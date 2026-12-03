@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Darwin request console – mockup (Mendix 10.24)</title>
+<!--
+  DarwinPlayground "request console" mockup. One page, one pop-up.
+    <style id="atlas-shim">  = what Atlas Core + Data widgets already style in Mendix 10.24. MOCK ONLY, not copied.
+    <style id="module-css">  = the module stylesheet (prefix dp-). Becomes themesource/darwinplayground/web/main.scss.
+    <script>                 = fake data and clicks. In Mendix: widgets, a few small flows, 2 Java actions, 1 JS action.
+  The request is edited like a Mendix Call REST / consumed REST service: a URL template with {parameters},
+  a parameter table, a header table and a body, plus a live preview of the exact HTTP request.
+  Every block carries an MX: comment naming the Mendix widget that renders it.
+  The demo list holds 19 operations; the real module imports all ~320 from the YAML spec.
+-->
+
+<style id="atlas-shim">
+/* MOCK ONLY. Imitates Atlas Core / Data widgets in Mendix 10.24. Not copied into the app. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 14px/1.5 "Open Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #0A1325; background: #F8F8F8; }
+h1, h4 { margin: 0; font-weight: 600; }
+button, input, select, textarea { font: inherit; }
+[hidden] { display: none !important; }
+.mock-topbar { height: 56px; background: #0A1325; color: #fff; display: flex; align-items: center; gap: 10px; padding: 0 24px; font-weight: 600; }
+.mock-logo { width: 22px; height: 22px; border-radius: 6px; background: #264AE5; display: inline-block; }
+.mock-content { padding: 28px 24px 48px; max-width: 1280px; margin: 0 auto; }
+.row { display: flex; flex-wrap: wrap; margin: 0 -10px; }
+.row > [class*="col-"] { padding: 0 10px; flex: 1 1 100%; max-width: 100%; }
+@media (min-width: 992px) { .row > .col-md-6 { flex: 0 0 50%; max-width: 50%; } }
+.form-group { margin-bottom: 14px; }
+.control-label { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 600; color: #3B4252; }
+.form-control { display: block; width: 100%; height: 36px; padding: 0 10px; color: #0A1325; background: #fff; border: 1px solid #CED0D3; border-radius: 4px; }
+textarea.form-control { height: auto; padding: 8px 10px; resize: none; overflow: hidden; } /* Text area with "Grow automatically" */
+.form-control:focus { outline: none; border-color: #264AE5; box-shadow: 0 0 0 3px rgba(38, 74, 229, .15); }
+.form-control[readonly] { background: #F5F6F6; color: #6C7180; }
+.mx-checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: #264AE5; margin: 0; cursor: pointer; }
+input[type=checkbox]:disabled { cursor: default; }
+.mx-radiobuttons.inline { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 16px; border: 1px solid #CED0D3; border-radius: 4px; background: #fff; color: #0A1325; cursor: pointer; white-space: nowrap; }
+.btn:hover { background: #F5F6F6; }
+.btn-primary { background: #264AE5; border-color: #264AE5; color: #fff; }
+.btn-primary:hover { background: #1D39B8; border-color: #1D39B8; }
+.btn-sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn-link { border: 0; background: none; color: #264AE5; padding: 0 4px; height: 30px; }
+.btn-link:hover { background: none; text-decoration: underline; }
+.btn:disabled { opacity: .5; cursor: default; }
+.nav-tabs { display: flex; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid #E7E8EA; }
+.nav-tabs > li > a { display: block; padding: 8px 14px; font-size: 13px; color: #6C7180; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.nav-tabs > li.active > a { color: #264AE5; border-bottom-color: #264AE5; font-weight: 600; }
+.tab-pane { display: none; padding-top: 10px; }
+.tab-pane.active { display: block; }
+.widget-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+.mx-listview > ul { list-style: none; margin: 0; padding: 0; }
+/* Combo box (Data widgets) */
+.widget-combobox { position: relative; }
+.widget-combobox-menu { position: absolute; z-index: 5; left: 0; right: 0; top: 40px; background: #fff; border: 1px solid #CED0D3; border-radius: 4px; box-shadow: 0 8px 24px rgba(10, 19, 37, .14); max-height: 340px; overflow-y: auto; padding: 4px 0; }
+.widget-combobox-item { padding: 7px 12px; cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+.widget-combobox-item:hover, .widget-combobox-item.active { background: #F5F7FE; }
+.widget-combobox-group { padding: 8px 12px 3px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #6C7180; }
+/* Mendix pop-up */
+.mock-modal-backdrop { position: fixed; inset: 0; background: rgba(10, 19, 37, .45); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; z-index: 10; }
+.modal-dialog { width: 100%; max-width: 640px; max-height: 88vh; display: flex; }
+.modal-content { background: #fff; border-radius: 6px; box-shadow: 0 12px 40px rgba(10, 19, 37, .25); display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.modal-header { padding: 16px 20px; border-bottom: 1px solid #E7E8EA; display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; }
+.modal-header h4 { font-size: 17px; }
+.modal-header .close { border: 0; background: none; font-size: 22px; line-height: 1; color: #6C7180; cursor: pointer; }
+.modal-body { padding: 20px; overflow-y: auto; min-height: 0; } /* = Mendix .region-content: the ONE scroll of a pop-up */
+.modal-footer { padding: 12px 20px; border-top: 1px solid #E7E8EA; display: flex; justify-content: flex-end; gap: 8px; }
+.mock-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #0A1325; color: #fff; padding: 9px 16px; border-radius: 6px; font-size: 13px; z-index: 20; }
+</style>
+
+<style id="module-css">
+/* ===== DarwinPlayground module stylesheet (themesource/darwinplayground/web/main.scss). Prefix dp-. ===== */
+/* variables on :root because pop-ups render outside the page container */
+:root { --dp-blue: #264AE5; --dp-line: #E7E8EA; --dp-muted: #6C7180; --dp-soft: #F5F6F6; --dp-mono: "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace; }
+
+.dp-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.dp-title { font-size: 24px; }
+.dp-sub { margin: 4px 0 0; color: var(--dp-muted); }
+.dp-headright { display: flex; align-items: center; gap: 12px; }
+.dp-target { font-size: 13px; color: var(--dp-muted); text-align: right; line-height: 1.35; }
+.dp-target b { color: #0A1325; font-weight: 600; }
+
+.dp-card { background: #fff; border: 1px solid var(--dp-line); border-radius: 8px; padding: 18px 20px; margin-bottom: 20px; }
+.dp-cardtitle { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--dp-muted); margin-bottom: 12px; display: flex; align-items: center; gap: 12px; }
+.dp-cardtitle .dp-spacer { flex: 1; }
+.dp-cardtitle .mx-checkbox { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.dp-muted { color: var(--dp-muted); font-size: 13px; }
+.dp-mono, .dp-mono.form-control { font-family: var(--dp-mono); font-size: 13px; }
+
+/* method badge (Badge widget, class from the Method enum) */
+.dp-method { font-family: var(--dp-mono); font-size: 11px; letter-spacing: .03em; min-width: 54px; text-align: center; border-radius: 4px; padding: 1px 6px; }
+.dp-m-get { background: #E6F4EA; color: #1E7B34; }
+.dp-m-post { background: #E9EDFC; color: #264AE5; }
+.dp-m-put { background: #FFF4E0; color: #A35F00; }
+.dp-m-delete { background: #FDECEE; color: #C42536; }
+.dp-oppath { font-family: var(--dp-mono); font-size: 12.5px; }
+.dp-opsum { color: var(--dp-muted); font-size: 12.5px; }
+
+/* status chip (Badge widget, class from the status group) */
+.dp-status-2 { background: #E6F4EA; color: #1E7B34; }
+.dp-status-4 { background: #FFF4E0; color: #A35F00; }
+.dp-status-5, .dp-status-0 { background: #FDECEE; color: #C42536; }
+
+/* request line */
+.dp-opinfo { margin: -4px 0 14px; color: #3B4252; font-size: 13px; }
+.dp-urlrow { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.dp-urlrow .form-group { margin-bottom: 0; }
+.dp-hint { margin: 6px 0 0; font-size: 12.5px; color: var(--dp-muted); }
+.dp-hint.dp-warn { color: #C42536; }
+.dp-route { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; font-size: 13px; }
+.dp-signin { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 16px; padding: 10px 12px; background: var(--dp-soft); border-radius: 6px; }
+.dp-signin .dp-spacer { flex: 1; }
+.dp-tokstate { font-size: 12px; color: var(--dp-muted); margin-right: 8px; }
+.dp-tokstate.ok { color: #1E7B34; }
+.dp-tokstate.ok::before { content: "● "; }
+.dp-segmented .radio { position: relative; }
+.dp-segmented input { position: absolute; opacity: 0; }
+.dp-segmented label { display: inline-block; padding: 5px 12px; border: 1px solid #CED0D3; border-radius: 4px; cursor: pointer; font-size: 13px; background: #fff; }
+.dp-segmented input:checked + label { background: #EEF1FD; border-color: var(--dp-blue); color: var(--dp-blue); font-weight: 600; }
+.dp-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--dp-soft); color: var(--dp-muted); font-size: 11px; font-weight: 600; text-align: center; }
+.nav-tabs > li.active .dp-count { background: #EEF1FD; color: var(--dp-blue); }
+
+/* parameter / header / field tables (list views with editable widgets) */
+.dp-table .dp-th, .dp-table li { display: grid; gap: 10px; align-items: start; padding: 7px 4px; border-bottom: 1px solid #F0F1F2; }
+.dp-table .dp-th { font-size: 12px; font-weight: 600; color: var(--dp-muted); padding-top: 4px; padding-bottom: 6px; border-bottom-color: var(--dp-line); }
+.dp-params .dp-th, .dp-params li { grid-template-columns: 22px 200px 64px minmax(0, 1fr); }
+.dp-headers .dp-th, .dp-headers li { grid-template-columns: 22px 220px minmax(0, 1fr) 64px 24px; }
+.dp-fields .dp-th, .dp-fields li { grid-template-columns: 22px 200px 64px minmax(0, 1fr) 24px; }
+.dp-table li > input[type=checkbox] { margin-top: 8px; }
+.dp-table .form-control { height: 32px; font-family: var(--dp-mono); font-size: 12.5px; }
+.dp-table textarea.form-control { min-height: 32px; padding-top: 6px; padding-bottom: 6px; line-height: 1.5; }
+.dp-pname { font-family: var(--dp-mono); font-size: 13px; padding-top: 5px; overflow-wrap: anywhere; }
+.dp-pname .dp-req { color: #C42536; margin-left: 2px; }
+.dp-pdesc { display: block; font-family: "Open Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--dp-muted); font-size: 11.5px; line-height: 1.4; margin-top: 1px; }
+.dp-table li.off .dp-pname, .dp-table li.off .form-control { opacity: .5; }
+.dp-table li > .widget-badge { margin-top: 6px; justify-self: start; }
+.dp-in { font-size: 11px; padding: 1px 7px; background: var(--dp-soft); color: #3B4252; }
+.dp-in-path { background: #E9EDFC; color: var(--dp-blue); }
+.dp-in-signin { background: #E6F4EA; color: #1E7B34; }
+.dp-in-file { background: #FFF4E0; color: #A35F00; }
+.dp-x { border: 0; background: none; color: var(--dp-muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 6px 0 0; }
+.dp-x:hover { color: #C42536; }
+.dp-file { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding-top: 1px; }
+.dp-tablefoot { display: flex; justify-content: space-between; align-items: center; padding-top: 6px; }
+.dp-empty-sm { padding: 10px 4px; color: var(--dp-muted); font-size: 13px; }
+
+/* code blocks: preview and response */
+.dp-code { display: block; font-family: var(--dp-mono); font-size: 12.5px; line-height: 1.55; background: #0F1830; color: #DDE3F4; border-radius: 6px; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.dp-code .k { color: #8FB4FF; } .dp-code .s { color: #A6E3A1; } .dp-code .n { color: #F9C97C; }
+.dp-code .dp-c-line { color: #FFFFFF; font-weight: 600; }
+.dp-code .dp-c-hdr { color: #8FB4FF; }
+.dp-code .dp-c-dim { color: #7E89A8; }
+.dp-preview { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--dp-line); }
+
+/* response */
+.dp-resphead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.dp-resphead .widget-badge { font-size: 13px; padding: 3px 10px; }
+.dp-resphead .dp-spacer { flex: 1; }
+.dp-empty { padding: 28px; text-align: center; color: var(--dp-muted); border: 1px dashed #CED0D3; border-radius: 6px; }
+.dp-spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #CED0D3; border-top-color: var(--dp-blue); border-radius: 50%; animation: dp-spin .8s linear infinite; vertical-align: -2px; }
+@keyframes dp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dp-spin { animation: dp-pulse 1.2s ease-in-out infinite; } }
+@keyframes dp-pulse { 50% { opacity: .35; } }
+
+/* settings pop-up */
+.dp-section { font-size: 13px; font-weight: 600; margin: 6px 0 10px; padding-top: 12px; border-top: 1px solid var(--dp-line); }
+.dp-section:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+</style>
+</head>
+<body>
+
+<!-- MX: layout Atlas_Default (top bar). Page DarwinPlayground.RequestConsole, URL /darwin-console -->
+<div class="mock-topbar"><span class="mock-logo"></span>Mendix Utility</div>
+
+<div class="mock-content">
+  <!-- MX: data view on DarwinPlayground.Request (one per user, kept between visits; data source microflow DS_Request_GetOrCreate) -->
+
+  <div class="dp-head">
+    <div>
+      <h1 class="dp-title">Darwin request console</h1>
+      <p class="dp-sub">Pick an operation, fill in the values, press Send. Sign-in headers are filled in for you.</p>
+    </div>
+    <div class="dp-headright">
+      <!-- MX: texts from Settings.Name and the base URL of the chosen route -->
+      <div class="dp-target"><b id="tgtName">Local mock</b><br><span id="tgtUrl" class="dp-mono" style="font-size:12px"></span></div>
+      <!-- MX: action button "Settings" → show page Settings_Edit (pop-up) -->
+      <button class="btn" id="btnSettings">Settings</button>
+    </div>
+  </div>
+
+  <!-- ============ REQUEST ============ -->
+  <div class="dp-card">
+    <div class="dp-cardtitle">Request</div>
+
+    <!-- MX: Combo box on Request_Operation (searchable, caption "{Method} {Path} – {Summary}", sorted by Tag).
+         On change: ACT_Request_ApplyOperation creates the RequestParam / RequestHeader / RequestField rows from the spec. -->
+    <div class="form-group">
+      <label class="control-label" for="opSearch">Operation</label>
+      <div class="widget-combobox">
+        <input class="form-control" id="opSearch" placeholder="Search 19 operations… e.g. nodes, search, versions" autocomplete="off">
+        <div class="widget-combobox-menu" id="opMenu" hidden></div>
+      </div>
+    </div>
+    <div class="dp-opinfo" id="opInfo"></div>
+
+    <!-- MX: drop-down Method, text box UrlTemplate (like the Location of a Call REST activity: {name} = a path parameter), button Send -->
+    <div class="dp-urlrow">
+      <div class="form-group">
+        <label class="control-label" for="method">Method</label>
+        <select class="form-control" id="method"><option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option><option>PATCH</option><option>HEAD</option></select>
+      </div>
+      <div class="form-group">
+        <label class="control-label" for="url">URL <span class="dp-muted" style="font-weight:400">· <span class="dp-mono">{name}</span> is filled from the Parameters tab</span></label>
+        <input class="form-control dp-mono" id="url" spellcheck="false">
+      </div>
+      <button class="btn btn-primary" id="btnSend" style="min-width:96px">Send</button>
+    </div>
+    <p class="dp-hint" id="urlHint"></p>
+
+    <!-- MX: radio buttons Request.Route (Gateway / Direct). On change: ACT_Request_SwitchRoute swaps the base of the URL. -->
+    <div class="dp-route">
+      <span class="dp-muted">Send via</span>
+      <div class="mx-radiobuttons inline dp-segmented">
+        <div class="radio"><input type="radio" name="route" id="rtG" value="gateway" checked><label for="rtG">Gateway · OTDS ticket + IGAM token</label></div>
+        <div class="radio"><input type="radio" name="route" id="rtD" value="direct"><label for="rtD">Darwin direct · service account ticket</label></div>
+      </div>
+    </div>
+
+    <!-- MX: container with three action buttons and texts showing the cached token state.
+         Get OTDS ticket = nanoflow: JS action JS_GetOtdsTicket (browser fetch with credentials) → SUB_Request_SetHeader.
+         Get IGAM token  = microflow: Java action JA_GetIgamToken (client credentials or JWT) → set header.
+         Get service ticket = microflow: POST {DarwinBaseUrl}/api/v1/auth → set header.
+         Check box Request.AutoSignIn: Send fetches the missing or expired ones first. -->
+    <div class="dp-signin">
+      <button class="btn btn-sm" id="btnOtds">Get OTDS ticket</button><span class="dp-tokstate" id="stOtds">none</span>
+      <button class="btn btn-sm" id="btnIgam">Get IGAM token</button><span class="dp-tokstate" id="stIgam">none</span>
+      <button class="btn btn-sm" id="btnOtcs">Get service ticket</button><span class="dp-tokstate" id="stOtcs">none</span>
+      <span class="dp-spacer"></span>
+      <label class="mx-checkbox"><input type="checkbox" id="auto" checked>Sign in automatically on Send</label>
+    </div>
+
+    <!-- MX: tab container; tab captions show counts of the rows that will be sent -->
+    <ul class="nav-tabs" id="reqTabs">
+      <li class="active"><a href="#" data-t="tParams">Parameters<span class="dp-count" id="cParams"></span></a></li>
+      <li><a href="#" data-t="tHeaders">Headers<span class="dp-count" id="cHeaders"></span></a></li>
+      <li><a href="#" data-t="tBody">Body<span class="dp-count" id="cBody"></span></a></li>
+    </ul>
+
+    <!-- Parameters. MX: list view on RequestParam (Request_RequestParam), sorted Location, Required desc, Name.
+         Row: check box Send (read-only for path params), text Name + Type + Description, badge Location, text box Value.
+         On change of Value: nanoflow ticks Send when a value is typed and refreshes the preview. -->
+    <div class="tab-pane active" id="tParams">
+      <div class="dp-table dp-params">
+        <div class="dp-th"><span></span><span>Name</span><span>In</span><span>Value</span></div>
+        <div class="mx-listview"><ul id="paramList"></ul></div>
+      </div>
+    </div>
+
+    <!-- Headers. MX: list view on RequestHeader. Row: check box Send, text boxes Key / Value, badge Source
+         (spec / sign-in / auto / manual), delete button. Content-Type is an "auto" row, read-only, set by the body type. -->
+    <div class="tab-pane" id="tHeaders">
+      <div class="dp-table dp-headers">
+        <div class="dp-th"><span></span><span>Key</span><span>Value</span><span>Source</span><span></span></div>
+        <div class="mx-listview"><ul id="headerList"></ul></div>
+      </div>
+      <div class="dp-tablefoot"><button class="btn btn-sm" id="addHeader">+ Add header</button></div>
+    </div>
+
+    <!-- Body. MX: radio buttons BodyType; list view on RequestField for Form / Multipart (RequestField is a FileDocument
+         specialisation so a file row gets a file manager); text area Request.JsonBody (grow automatically) for JSON. -->
+    <div class="tab-pane" id="tBody">
+      <div class="mx-radiobuttons inline dp-segmented" style="margin:4px 0 10px">
+        <div class="radio"><input type="radio" name="bt" id="btN" value="none"><label for="btN">None</label></div>
+        <div class="radio"><input type="radio" name="bt" id="btF" value="form"><label for="btF">Form (x-www-form-urlencoded)</label></div>
+        <div class="radio"><input type="radio" name="bt" id="btM" value="multipart"><label for="btM">Multipart (form-data)</label></div>
+        <div class="radio"><input type="radio" name="bt" id="btJ" value="json"><label for="btJ">JSON</label></div>
+      </div>
+      <div id="bodyNone" class="dp-empty-sm">No body is sent with this request.</div>
+      <div id="bodyFields" class="dp-table dp-fields">
+        <div class="dp-th"><span></span><span>Field</span><span>Type</span><span>Value</span><span></span></div>
+        <div class="mx-listview"><ul id="fieldList"></ul></div>
+        <div class="dp-tablefoot"><button class="btn btn-sm" id="addField">+ Add field</button><span class="dp-muted">Darwin's <span class="dp-mono">body</span> field carries the JSON; edit it like any other value.</span></div>
+      </div>
+      <div id="bodyJson"><textarea class="form-control dp-mono" id="json" rows="6" spellcheck="false"></textarea></div>
+    </div>
+
+    <!-- Preview. MX: text on Request.Preview (white-space: pre-wrap), rebuilt by SUB_Request_BuildPreview on every change.
+         Check box "Wire format": full tokens and URL-encoded body, byte for byte what Send writes. -->
+    <div class="dp-preview">
+      <div class="dp-cardtitle">What will be sent<span class="dp-spacer"></span>
+        <label class="mx-checkbox"><input type="checkbox" id="wire">Wire format (full tokens, encoded body)</label></div>
+      <pre class="dp-code" id="preview"></pre>
+    </div>
+  </div>
+
+  <!-- ============ RESPONSE ============ -->
+  <div class="dp-card">
+    <div class="dp-cardtitle">Response</div>
+    <div id="response"><div class="dp-empty">Nothing sent yet.</div></div>
+  </div>
+</div>
+
+<!-- ============ SETTINGS POP-UP ============ -->
+<!-- MX: page DarwinPlayground.Settings_Edit, pop-up, no fixed height. Data view on Settings (single record, created by the ASU), FormOrientation Vertical, inside a layout grid. Saved values are used by the very next call. -->
+<div class="mock-modal-backdrop" id="settings" hidden>
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header"><button class="close" data-close>&times;</button><h4>Settings</h4></div>
+    <div class="modal-body">
+      <div class="dp-section">General</div>
+      <div class="form-group"><label class="control-label" for="sName">Name</label><input class="form-control" id="sName"></div>
+      <div class="form-group"><label class="control-label" for="sTimeout">Timeout (seconds)</label><input class="form-control" id="sTimeout" value="30"></div>
+
+      <div class="dp-section">Addresses</div>
+      <div class="form-group"><label class="control-label" for="sGw">Gateway base URL</label><input class="form-control dp-mono" id="sGw"></div>
+      <div class="form-group"><label class="control-label" for="sDw">Darwin base URL</label><input class="form-control dp-mono" id="sDw"></div>
+      <div class="form-group"><label class="control-label" for="sOtds">OTDS ticket URL</label><input class="form-control dp-mono" id="sOtds"></div>
+      <div class="form-group"><label class="control-label" for="sIgam">IGAM token URL</label><input class="form-control dp-mono" id="sIgam"></div>
+
+      <div class="dp-section">IGAM token</div>
+      <div class="form-group">
+        <label class="control-label">Get token by</label>
+        <div class="mx-radiobuttons inline dp-segmented">
+          <div class="radio"><input type="radio" name="ig" id="igC" value="cc" checked><label for="igC">Client credentials</label></div>
+          <div class="radio"><input type="radio" name="ig" id="igJ" value="jwt"><label for="igJ">Certificate (JWT)</label></div>
+        </div>
+      </div>
+      <div class="form-group"><label class="control-label" for="sScope">Scope</label><input class="form-control" id="sScope" value="darwin"></div>
+      <div id="igCc">
+        <div class="form-group"><label class="control-label" for="sCc">Client credentials (Base64 of id:secret)</label><input class="form-control dp-mono" id="sCc" type="password" value="bW9jay1jbGllbnQ6bW9jay1zZWNyZXQ="></div>
+      </div>
+      <div id="igJwt" hidden>
+        <div class="form-group"><label class="control-label" for="sCid">Client ID</label><input class="form-control dp-mono" id="sCid"></div>
+        <!-- MX: text area, grow automatically: no scroll of its own inside the pop-up -->
+        <div class="form-group"><label class="control-label" for="sPem">Private key (PEM)</label><textarea class="form-control dp-mono" id="sPem" rows="4" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></div>
+      </div>
+
+      <div class="dp-section">Service account</div>
+      <div class="row">
+        <div class="col-md-6"><div class="form-group"><label class="control-label" for="sUser">User name</label><input class="form-control" id="sUser" value="svc-darwin"></div></div>
+        <div class="col-md-6"><div class="form-group"><label class="control-label" for="sPw">Password</label><input class="form-control" id="sPw" type="password" value="secret"></div></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" data-close>Cancel</button>
+      <button class="btn btn-primary" id="btnSaveSettings">Save</button>
+    </div>
+  </div></div>
+</div>
+
+<div class="mock-toast" id="toast" hidden></div>
+
+<script>
+/* ===== MOCK ONLY: fake settings, catalog and answers. ===== */
+const S = {
+  name: 'Local mock',
+  gw: 'http://localhost:9191/gateway/INT-DARWIN-PP-DOCMGMREST/1.0',
+  dw: 'http://localhost:9191',
+};
+const tok = { otds: null, igam: null, otcs: null }; // {value, until}
+
+/* What the YAML import produces per operation: method, path, summary, tag, parameters and body fields from the spec. */
+const P = (n, inn, t, d, extra) => Object.assign({ n, in: inn, t, d }, extra);
+const ID = (d) => P('id', 'path', 'integer', d || 'Node ID', { req: true });
+const ops = [
+  { tag: 'Authentication', m: 'POST', p: '/v1/auth', s: 'Get an OTCS ticket for a user name and password', route: 'direct', bt: 'form',
+    fields: [P('username', 'text', 'string', 'User name', { req: true }), P('password', 'text', 'string', 'Password', { req: true })] },
+  { tag: 'Authentication', m: 'HEAD', p: '/v1/auth', s: 'Verify authentication (is my ticket still valid?)', route: 'direct' },
+  { tag: 'Nodes', m: 'GET', p: '/v2/nodes/{id}', s: 'Get a node',
+    params: [ID(), P('fields', 'query', 'string', 'Properties to return, e.g. properties{id,name}'), P('expand', 'query', 'string', 'Expand ids into objects, e.g. properties{parent_id}')] },
+  { tag: 'Nodes', m: 'GET', p: '/v2/nodes/{id}/nodes', s: 'Get the child nodes of a folder',
+    params: [ID('Folder ID'), P('page', 'query', 'integer', 'Page number, starts at 1'), P('limit', 'query', 'integer', 'Items per page (default 30)'),
+      P('sort', 'query', 'string', 'e.g. asc_name, desc_modify_date'), P('where_name', 'query', 'string', 'Only names that contain this'),
+      P('where_type', 'query', 'integer', '0 = folder, 144 = document'), P('fields', 'query', 'string', 'Properties to return')] },
+  { tag: 'Nodes', m: 'POST', p: '/v2/nodes', s: 'Create a node (folder, document, URL…)', bt: 'form',
+    fields: [P('body', 'json', 'string', 'JSON: type, parent_id, name, description…', { req: true, v: '{"type": 0, "parent_id": 2000, "name": ""}' }),
+      P('file', 'file', 'binary', 'Content of a document (type 144). Choosing a file switches to Multipart.')] },
+  { tag: 'Nodes', m: 'PUT', p: '/v2/nodes/{id}', s: 'Update a node (rename, describe, move)', bt: 'form',
+    params: [ID()], fields: [P('body', 'json', 'string', 'JSON: name, description, parent_id…', { req: true, v: '{"name": ""}' })] },
+  { tag: 'Nodes', m: 'DELETE', p: '/v2/nodes/{id}', s: 'Delete a node (goes to the recycle bin)', params: [ID()] },
+  { tag: 'Nodes', m: 'GET', p: '/v2/nodes/{id}/ancestors', s: 'Get the ancestors of a node', params: [ID()] },
+  { tag: 'Content', m: 'GET', p: '/v2/nodes/{id}/content', s: 'Download the content of a document',
+    params: [ID('Document ID'), P('version_number', 'query', 'integer', 'Version, default the latest'), P('action', 'query', 'string', 'download or open')] },
+  { tag: 'Versions', m: 'GET', p: '/v2/nodes/{id}/versions', s: 'List the versions of a document', params: [ID('Document ID')] },
+  { tag: 'Versions', m: 'POST', p: '/v2/nodes/{id}/versions', s: 'Add a version', bt: 'multipart', params: [ID('Document ID')],
+    fields: [P('file', 'file', 'binary', 'The new version', { req: true }), P('description', 'text', 'string', 'Version description'), P('add_major_version', 'text', 'boolean', 'true for a major version')] },
+  { tag: 'Categories', m: 'GET', p: '/v2/nodes/{id}/categories', s: 'Get the categories applied to a node', params: [ID()] },
+  { tag: 'Categories', m: 'POST', p: '/v2/nodes/{id}/categories', s: 'Apply a category to a node', bt: 'form', params: [ID()],
+    fields: [P('body', 'json', 'string', 'JSON: category_id and attribute values', { req: true, v: '{"category_id": 9001}' })] },
+  { tag: 'Members', m: 'GET', p: '/v2/members/{id}', s: 'Get a user or group', params: [ID('User or group ID')] },
+  { tag: 'Members', m: 'GET', p: '/v2/members', s: 'Search users and groups',
+    params: [P('where_type', 'query', 'integer', '0 = users, 1 = groups'), P('query', 'query', 'string', 'Name, first/last name or e-mail'), P('limit', 'query', 'integer', 'Max results')] },
+  { tag: 'Search', m: 'POST', p: '/v2/search', s: 'Full-text and attribute search', bt: 'form',
+    fields: [P('where', 'text', 'string', 'e.g. Welcome or OTName:Contract*', { req: true }), P('limit', 'text', 'integer', 'Max results', { v: '25' }), P('page', 'text', 'integer', 'Page number', { v: '1' })] },
+  { tag: 'Permissions', m: 'GET', p: '/v2/nodes/{id}/permissions/effective/{right_id}', s: 'Effective permissions of a user or group on a node',
+    params: [ID(), P('right_id', 'path', 'integer', 'User or group ID, e.g. 1002', { req: true })] },
+  { tag: 'WebReports', m: 'GET', p: '/v1/webreports/{nickname}', s: 'Run a WebReport by its nickname',
+    params: [P('nickname', 'path', 'string', 'WebReport nickname, e.g. mock_report', { req: true }), P('format', 'query', 'string', 'json for a JSON answer', { v: 'json' })] },
+  { tag: 'Aviator', m: 'POST', p: '/v2/ai/chat', s: 'Ask Aviator a question about your documents', bt: 'form',
+    fields: [P('context', 'text', 'string', 'Context of the conversation (empty at first)', { req: true }),
+      P('messages', 'json', 'array', 'Conversation so far', { req: true, v: '[{"role": "user", "content": "What does the master agreement say about notice periods?"}]' }),
+      P('where', 'json', 'array', 'Filters, e.g. [{"id": 2001}] to stay within Contracts'),
+      P('inline_citation', 'text', 'boolean', 'true to get citations in the answer')] },
+];
+
+/* the request being edited (in Mendix: Request + its RequestParam / RequestHeader / RequestField rows) */
+const R = { op: null, params: [], headers: [], bt: 'none', fields: [], json: '' };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const route = () => document.querySelector('input[name=route]:checked').value;
+const base = () => (route() === 'gateway' ? S.gw : S.dw + '/api');
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), 2400); }
+function grow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
+function badge(m) { return `<span class="widget-badge dp-method dp-m-${m.toLowerCase()}">${m}</span>`; }
+
+/* ---- combo box ---- */
+const label = (o) => `${o.m} ${o.p} – ${o.s}`;
+function renderMenu() {
+  const f = $('opSearch').value.trim().toLowerCase();
+  let html = '', tag = '';
+  ops.forEach((o, i) => {
+    if (f && !(o.m + ' ' + o.p + ' ' + o.s + ' ' + o.tag).toLowerCase().includes(f)) return;
+    if (o.tag !== tag) { tag = o.tag; html += `<div class="widget-combobox-group">${tag}</div>`; }
+    html += `<div class="widget-combobox-item${o === R.op ? ' active' : ''}" data-i="${i}">${badge(o.m)}<span class="dp-oppath">${esc(o.p)}</span><span class="dp-opsum">${esc(o.s)}</span></div>`;
+  });
+  $('opMenu').innerHTML = html || '<div class="widget-combobox-group">No operation matches</div>';
+}
+$('opSearch').addEventListener('focus', () => { $('opSearch').select(); renderMenu(); $('opMenu').hidden = false; });
+$('opSearch').addEventListener('input', () => { renderMenu(); $('opMenu').hidden = false; });
+$('opMenu').addEventListener('mousedown', (e) => { const it = e.target.closest('[data-i]'); if (it) { e.preventDefault(); applyOp(ops[+it.dataset.i]); } });
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('.widget-combobox')) { $('opMenu').hidden = true; if (R.op) $('opSearch').value = label(R.op); } });
+
+/* ---- ACT_Request_ApplyOperation: rows from the spec ---- */
+function applyOp(o) {
+  R.op = o;
+  $('opSearch').value = label(o); $('opMenu').hidden = true;
+  $('opInfo').innerHTML = `${badge(o.m)} <span class="dp-muted">${esc(o.tag)} ·</span> ${esc(o.s)}`;
+  $('method').value = o.m;
+  (o.route === 'direct' ? $('rtD') : $('rtG')).checked = true;
+  $('url').value = base() + o.p;
+  R.params = (o.params || []).map((p) => ({ ...p, v: p.v || '', on: p.in === 'path' || !!p.v }));
+  const signin = R.headers.filter((h) => h.src === 'sign-in');               // sign-in rows survive a switch
+  R.headers = [{ k: 'Accept', v: 'application/json', on: true, src: 'spec' }, ...signin];
+  R.bt = o.bt || 'none';
+  R.fields = (o.fields || []).map((f) => ({ ...f, v: f.v || '', on: f.req || !!f.v, file: null }));
+  R.json = '';
+  document.querySelector(`input[name=bt][value=${R.bt}]`).checked = true;
+  renderAll(); fillTarget();
+}
+
+/* ---- tables ---- */
+function inBadge(t, cls) { return `<span class="widget-badge dp-in ${cls || ''}">${t}</span>`; }
+function renderParams() {
+  $('paramList').innerHTML = R.params.length ? R.params.map((p, i) => `
+    <li class="${p.on ? '' : 'off'}">
+      <input type="checkbox" data-pon="${i}" ${p.on ? 'checked' : ''} ${p.in === 'path' ? 'disabled title="Path parameters are always sent"' : ''}>
+      <div class="dp-pname">${esc(p.n)}${p.req ? '<span class="dp-req">*</span>' : ''}<span class="dp-pdesc">${esc(p.t)} · ${esc(p.d)}</span></div>
+      ${inBadge(p.in, p.in === 'path' ? 'dp-in-path' : '')}
+      <input class="form-control" data-pv="${i}" value="${esc(p.v)}" placeholder="${p.in === 'path' ? 'required' : 'not sent'}" spellcheck="false">
+    </li>`).join('') : '<li class="dp-empty-sm" style="display:block">This operation has no path or query parameters.</li>';
+}
+function contentType() {
+  return { form: 'application/x-www-form-urlencoded', multipart: 'multipart/form-data; boundary=----DarwinPlayground7MA4YWxk', json: 'application/json' }[R.bt];
+}
+function renderHeaders() {
+  const rows = R.headers.map((h, i) => `
+    <li class="${h.on ? '' : 'off'}">
+      <input type="checkbox" data-hon="${i}" ${h.on ? 'checked' : ''}>
+      <input class="form-control" data-hk="${i}" value="${esc(h.k)}" placeholder="Key" spellcheck="false">
+      <input class="form-control" data-hv="${i}" value="${esc(h.v)}" placeholder="Value" spellcheck="false">
+      ${inBadge(h.src || 'manual', h.src === 'sign-in' ? 'dp-in-signin' : '')}
+      <button class="dp-x" data-hdel="${i}" title="Remove">&times;</button>
+    </li>`);
+  if (contentType()) rows.push(`
+    <li><input type="checkbox" checked disabled title="Set by the body type">
+      <input class="form-control" value="Content-Type" readonly><input class="form-control" value="${esc(contentType())}" readonly>
+      ${inBadge('auto')}<span></span></li>`);
+  $('headerList').innerHTML = rows.join('');
+}
+function renderFields() {
+  $('bodyNone').hidden = R.bt !== 'none';
+  $('bodyFields').hidden = !(R.bt === 'form' || R.bt === 'multipart');
+  $('bodyJson').hidden = R.bt !== 'json';
+  $('fieldList').innerHTML = R.fields.length ? R.fields.map((f, i) => {
+    let val;
+    if (f.in === 'file') val = `<div class="dp-file"><label class="btn btn-sm" for="ff${i}">Choose file</label><input type="file" id="ff${i}" data-ff="${i}" hidden>
+        <span class="dp-muted">${f.file ? `<b>${esc(f.file.name)}</b> · ${f.file.size.toLocaleString()} bytes` : 'No file chosen'}</span></div>`;
+    else if (f.in === 'json') val = `<textarea class="form-control" data-fv="${i}" rows="1" spellcheck="false">${esc(f.v)}</textarea>`;
+    else val = `<input class="form-control" data-fv="${i}" value="${esc(f.v)}" spellcheck="false">`;
+    return `<li class="${f.on ? '' : 'off'}">
+      <input type="checkbox" data-fon="${i}" ${f.on ? 'checked' : ''}>
+      <div class="dp-pname">${esc(f.n)}${f.req ? '<span class="dp-req">*</span>' : ''}<span class="dp-pdesc">${esc(f.d || '')}</span></div>
+      ${inBadge(f.in, f.in === 'file' ? 'dp-in-file' : '')}
+      ${val}
+      <button class="dp-x" data-fdel="${i}" title="Remove">&times;</button></li>`;
+  }).join('') : '<li class="dp-empty-sm" style="display:block">No fields. Add one, or pick JSON.</li>';
+  $('fieldList').querySelectorAll('textarea').forEach(grow);
+  $('json').value = R.json; grow($('json'));
+}
+function renderAll() { renderParams(); renderHeaders(); renderFields(); refresh(); }
+
+/* ---- edits: update the row, tick Send when a value is typed, rebuild the preview (MX: on-change nanoflow) ---- */
+function rowState(input, on) { const li = input.closest('li'); li.classList.toggle('off', !on); const cb = li.querySelector('input[type=checkbox]'); if (cb) cb.checked = on; }
+document.addEventListener('input', (e) => {
+  const d = e.target.dataset;
+  if (d.pv !== undefined) { const p = R.params[d.pv]; p.v = e.target.value; if (p.in !== 'path') { p.on = p.v !== ''; rowState(e.target, p.on); } }
+  else if (d.hk !== undefined) R.headers[d.hk].k = e.target.value;
+  else if (d.hv !== undefined) { const h = R.headers[d.hv]; h.v = e.target.value; if (h.src === 'sign-in') { h.src = 'manual'; renderHeaders(); } }
+  else if (d.fv !== undefined) { const f = R.fields[d.fv]; f.v = e.target.value; if (!f.on && f.v) { f.on = true; rowState(e.target, true); } if (e.target.tagName === 'TEXTAREA') grow(e.target); }
+  else if (e.target.id === 'json') { R.json = e.target.value; grow(e.target); }
+  else if (e.target.id === 'url') { /* template edited by hand */ }
+  else return;
+  refresh();
+});
+document.addEventListener('change', (e) => {
+  const d = e.target.dataset;
+  if (d.pon !== undefined) { R.params[d.pon].on = e.target.checked; rowState(e.target, e.target.checked); }
+  else if (d.hon !== undefined) { R.headers[d.hon].on = e.target.checked; rowState(e.target, e.target.checked); }
+  else if (d.fon !== undefined) { R.fields[d.fon].on = e.target.checked; rowState(e.target, e.target.checked); }
+  else if (d.ff !== undefined) {
+    const f = R.fields[d.ff]; f.file = e.target.files[0] || null; f.on = !!f.file;
+    if (f.file && R.bt !== 'multipart') { R.bt = 'multipart'; $('btM').checked = true; toast('A file needs Multipart: body type switched'); }
+    renderFields(); renderHeaders();
+  }
+  else if (e.target.name === 'bt') { R.bt = e.target.value; renderFields(); renderHeaders(); }
+  else if (e.target.name === 'route') {
+    const u = $('url').value, other = route() === 'gateway' ? S.dw + '/api' : S.gw;
+    if (u.startsWith(other)) $('url').value = base() + u.slice(other.length);
+    fillTarget();
+  }
+  else if (e.target.id === 'wire') { /* only the preview changes */ }
+  else return;
+  refresh();
+});
+document.addEventListener('click', (e) => {
+  const d = e.target.dataset;
+  if (d.hdel !== undefined) { R.headers.splice(+d.hdel, 1); renderHeaders(); refresh(); }
+  if (d.fdel !== undefined) { R.fields.splice(+d.fdel, 1); renderFields(); refresh(); }
+});
+$('addHeader').addEventListener('click', () => { R.headers.push({ k: '', v: '', on: true, src: 'manual' }); renderHeaders(); refresh(); $('headerList').querySelectorAll('[data-hk]')[R.headers.length - 1].focus(); });
+$('addField').addEventListener('click', () => { R.fields.push({ n: 'new_field', in: 'text', t: 'string', d: '', v: '', on: true }); renderFields(); refresh(); });
+$('method').addEventListener('change', refresh);
+$('reqTabs').addEventListener('click', (e) => {
+  const a = e.target.closest('a'); if (!a) return; e.preventDefault();
+  $('reqTabs').querySelectorAll('li').forEach((li) => li.classList.toggle('active', li === a.parentElement));
+  ['tParams', 'tHeaders', 'tBody'].forEach((id) => $(id).classList.toggle('active', id === a.dataset.t));
+  document.querySelectorAll('#tBody textarea').forEach(grow); // sized once visible
+});
+
+/* ---- SUB_Request_Build: the one place that turns the rows into an HTTP request (used by preview AND Send) ---- */
+function build() {
+  let url = $('url').value;
+  const missing = [];
+  url = url.replace(/\{([^}]+)\}/g, (all, n) => {
+    const p = R.params.find((x) => x.n === n && x.in === 'path');
+    if (!p || p.v === '') { missing.push(n); return all; }
+    return encodeURIComponent(p.v);
+  });
+  const q = R.params.filter((p) => p.in === 'query' && p.on && p.v !== '');
+  if (q.length) url += (url.includes('?') ? '&' : '?') + q.map((p) => `${encodeURIComponent(p.n)}=${encodeURIComponent(p.v)}`).join('&');
+  const headers = R.headers.filter((h) => h.on && h.k.trim()).map((h) => [h.k.trim(), h.v]);
+  if (contentType()) headers.push(['Content-Type', contentType()]);
+  const fields = R.fields.filter((f) => f.on && (f.in === 'file' ? f.file : true));
+  return { method: $('method').value, url, missing, headers, fields, bt: R.bt, json: R.json };
+}
+function shortTok(k, v) { return /^(OTDSTicket|OTCSTicket|Authorization)$/i.test(k) ? v.replace(/^((Bearer\s+)?\S{6})\S+/, '$1…') : v; }
+function previewText(rq, wire) {
+  const L = [];
+  L.push(`<span class="dp-c-line">${esc(rq.method)} ${esc(rq.url)}</span>`);
+  rq.headers.forEach(([k, v]) => L.push(`<span class="dp-c-hdr">${esc(k)}:</span> ${esc(wire ? v : shortTok(k, v))}`));
+  if (rq.bt === 'form') {
+    L.push('');
+    if (wire) L.push(esc(rq.fields.map((f) => `${encodeURIComponent(f.n)}=${encodeURIComponent(f.v)}`).join('&')));
+    else {
+      rq.fields.forEach((f) => L.push(`${esc(f.n)}=${esc(f.v)}`));
+      L.push('<span class="dp-c-dim">(one field per line, decoded; tick Wire format for the encoded body)</span>');
+    }
+  } else if (rq.bt === 'multipart') {
+    const b = '----DarwinPlayground7MA4YWxk';
+    rq.fields.forEach((f) => {
+      L.push('', `<span class="dp-c-dim">--${b}</span>`);
+      if (f.in === 'file') {
+        L.push(`Content-Disposition: form-data; name="${esc(f.n)}"; filename="${esc(f.file.name)}"`, `Content-Type: ${esc(f.file.type || 'application/octet-stream')}`, '', `<span class="dp-c-dim">&lt;${f.file.size.toLocaleString()} bytes of ${esc(f.file.name)}&gt;</span>`);
+      } else L.push(`Content-Disposition: form-data; name="${esc(f.n)}"`, '', esc(f.v));
+    });
+    L.push(`<span class="dp-c-dim">--${b}--</span>`);
+  } else if (rq.bt === 'json') L.push('', esc(R.json));
+  return L.join('\n');
+}
+function refresh() {
+  const rq = build();
+  $('preview').innerHTML = previewText(rq, $('wire').checked);
+  $('urlHint').className = 'dp-hint' + (rq.missing.length ? ' dp-warn' : '');
+  $('urlHint').innerHTML = rq.missing.length
+    ? `Fill in ${rq.missing.map((n) => `<span class="dp-mono">${esc(n)}</span>`).join(', ')} on the Parameters tab.`
+    : 'Query parameters are sent when they have a value (or when you tick them).';
+  const nP = R.params.filter((p) => p.on).length, nH = rq.headers.length, nF = rq.bt === 'json' ? (R.json.trim() ? 1 : 0) : rq.fields.length;
+  $('cParams').textContent = `${nP}/${R.params.length}`; $('cHeaders').textContent = nH; $('cBody').textContent = rq.bt === 'none' ? '–' : nF;
+  return rq;
+}
+
+/* ---- sign-in buttons: SUB_Request_SetHeader replaces only its own row ---- */
+function setHeader(k, v) {
+  const h = R.headers.find((x) => x.k.toLowerCase() === k.toLowerCase());
+  if (h) Object.assign(h, { v, on: true, src: 'sign-in' }); else R.headers.push({ k, v, on: true, src: 'sign-in' });
+  renderHeaders(); refresh();
+}
+const rnd = (n) => Array.from({ length: n }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 58)]).join('');
+const signers = {
+  otds: { header: 'OTDSTicket', mins: 30, make: () => '*OTDSSSO*' + rnd(40) },
+  igam: { header: 'Authorization', mins: 60, make: () => 'eyJhbGciOiJSUzI1NiJ9.' + rnd(48), prefix: 'Bearer ' },
+  otcs: { header: 'OTCSTicket', mins: 30, make: () => rnd(52) },
+};
+const cap = (k) => k[0].toUpperCase() + k.slice(1);
+function tokState() {
+  for (const k of Object.keys(tok)) {
+    const el = $('st' + cap(k)), t = tok[k];
+    el.className = 'dp-tokstate' + (t ? ' ok' : '');
+    el.textContent = t ? `valid ${Math.round((t.until - Date.now()) / 60000)} min` : 'none';
+  }
+}
+function signIn(k, quiet) {
+  return new Promise((res) => {
+    const btn = $('btn' + cap(k)), old = btn.textContent;
+    btn.disabled = true; btn.innerHTML = '<span class="dp-spin"></span> ' + old;
+    setTimeout(() => {
+      const sg = signers[k];
+      if (!tok[k] || tok[k].until < Date.now()) tok[k] = { value: sg.make(), until: Date.now() + sg.mins * 60000 }; // cached until expiry
+      setHeader(sg.header, (sg.prefix || '') + tok[k].value);
+      btn.disabled = false; btn.textContent = old; tokState();
+      if (!quiet) toast(`${sg.header} header filled in`);
+      res();
+    }, 350);
+  });
+}
+['otds', 'igam', 'otcs'].forEach((k) => $('btn' + cap(k)).addEventListener('click', () => signIn(k)));
+
+/* ---- ACT_Request_Send: auto sign-in, then JA_SendRequest with exactly build() ---- */
+const hasHeader = (k) => R.headers.some((h) => h.on && h.k.toLowerCase() === k.toLowerCase() && h.v.trim());
+$('btnSend').addEventListener('click', async () => {
+  if (!R.op) { toast('Pick an operation first'); $('opSearch').focus(); return; }
+  if (build().missing.length) { $('reqTabs').querySelector('a').click(); $('paramList').querySelector('[data-pv]').focus(); return; }
+  const btn = $('btnSend'); btn.disabled = true;
+  if ($('auto').checked && !(R.op.p === '/v1/auth' && R.op.m === 'POST')) { // the login call itself needs no ticket
+    btn.innerHTML = '<span class="dp-spin"></span> Signing in';
+    if (route() === 'gateway') {
+      if (!hasHeader('OTDSTicket') || !tok.otds) await signIn('otds', true);
+      if (!hasHeader('Authorization') || !tok.igam) await signIn('igam', true);
+    } else if (!hasHeader('OTCSTicket') || !tok.otcs) await signIn('otcs', true);
+  }
+  const rq = refresh();
+  btn.innerHTML = '<span class="dp-spin"></span> Sending';
+  $('response').innerHTML = '<div class="dp-empty"><span class="dp-spin"></span> Waiting for Darwin…</div>';
+  setTimeout(() => { renderResponse(answer(rq), rq); btn.disabled = false; btn.textContent = 'Send'; }, 300 + Math.random() * 400);
+});
+
+/* ---- fake Darwin (behaves like the mock server in strict mode) ---- */
+function node(id, name, type, parent) {
+  return { id, name, type, type_name: ({ 0: 'Folder', 141: 'Enterprise Workspace', 144: 'Document' })[type], parent_id: parent, create_date: '2026-11-02T09:14:00', modify_date: '2026-12-01T16:40:12', size: type === 144 ? 1832 : 3, container: type !== 144 };
+}
+const tree = { 2000: node(2000, 'Enterprise Workspace', 141, -1), 2001: node(2001, 'Contracts', 0, 2000), 2002: node(2002, 'Invoices', 0, 2000), 2003: node(2003, 'Archive', 0, 2000), 2004: node(2004, 'Welcome.txt', 144, 2000), 2005: node(2005, 'Paging test', 0, 2000) };
+let nextId = 2100;
+function answer(rq) {
+  const m = rq.method, path = rq.url.split('?')[0].replace(/^https?:\/\/[^/]+/, '').replace(/^.*?(?=\/v[12]\/)/, '');
+  const qs = new URLSearchParams(rq.url.split('?')[1] || '');
+  const hdr = (k) => (rq.headers.find(([x]) => x.toLowerCase() === k.toLowerCase()) || [])[1] || '';
+  const field = (n) => (rq.fields.find((f) => f.n === n) || {}).v;
+  const hasFile = rq.bt === 'multipart' && rq.fields.some((f) => f.in === 'file');
+  const json = (status, b) => ({ status, ct: 'application/json; charset=utf-8', body: b });
+  const bodyJson = () => { if (rq.bt === 'json') return JSON.parse(rq.json || '{}'); return JSON.parse(field('body') || '{}'); };
+  if (path === '/v1/auth' && m === 'HEAD') {
+    return { status: hdr('OTCSTicket').trim() ? 200 : 401, ct: 'application/json', empty: true };
+  }
+  if (path === '/v1/auth') {
+    return field('username') && field('password') === 'secret' ? json(200, { ticket: rnd(52) }) : json(401, { error: 'Invalid username/password specified.' });
+  }
+  if (route() === 'gateway') {
+    if (!hdr('OTDSTicket').trim()) return json(401, { error: 'Missing or invalid OTDSTicket header (mock auth: strict)' });
+    if (!/^Bearer\s+\S/.test(hdr('Authorization'))) return json(401, { error: 'Missing or invalid bearer token (mock auth: strict)' });
+  } else if (!hdr('OTCSTicket').trim()) return json(401, { error: 'Missing or invalid OTCSTicket header' });
+
+  let r;
+  if ((r = path.match(/^\/v2\/nodes\/(\d+)$/)) && m === 'GET') {
+    const n = tree[r[1]]; return n ? json(200, { links: {}, results: { data: { properties: n } } }) : json(404, { error: `Node ${r[1]} not found.` });
+  }
+  if ((r = path.match(/^\/v2\/nodes\/(\d+)\/nodes$/)) && m === 'GET') {
+    if (!tree[r[1]]) return json(404, { error: `Node ${r[1]} not found.` });
+    let kids = Object.values(tree).filter((n) => n.parent_id === +r[1]);
+    if (qs.get('where_name')) kids = kids.filter((n) => n.name.toLowerCase().includes(qs.get('where_name').toLowerCase()));
+    if (qs.get('where_type')) kids = kids.filter((n) => n.type === +qs.get('where_type'));
+    const limit = +qs.get('limit') || 30, page = +qs.get('page') || 1;
+    return json(200, { collection: { paging: { page, limit, total_count: kids.length, page_total: Math.max(1, Math.ceil(kids.length / limit)) } }, results: kids.slice((page - 1) * limit, page * limit).map((n) => ({ data: { properties: n } })) });
+  }
+  if (path === '/v2/nodes' && m === 'POST') {
+    let b; try { b = bodyJson(); } catch (e) { return json(400, { error: 'The body field is not valid JSON.' }); }
+    if (!b.name) return json(400, { error: 'The name is required.' });
+    if (!tree[b.parent_id]) return json(404, { error: `Parent ${b.parent_id} not found.` });
+    if (Object.values(tree).some((n) => n.parent_id === b.parent_id && n.name.toLowerCase() === b.name.toLowerCase())) return json(400, { error: `An item with the name '${b.name}' already exists.` });
+    if (b.type === 144 && !hasFile) return json(400, { error: 'A document needs a file part.' });
+    const n = node(nextId++, b.name, b.type || 0, b.parent_id); tree[n.id] = n;
+    return json(200, { results: { data: { properties: n } } });
+  }
+  if ((r = path.match(/^\/v2\/nodes\/(\d+)$/)) && m === 'PUT') {
+    if (!tree[r[1]]) return json(404, { error: `Node ${r[1]} not found.` });
+    let b; try { b = bodyJson(); } catch (e) { return json(400, { error: 'The body field is not valid JSON.' }); }
+    if (b.name) tree[r[1]].name = b.name;
+    return json(200, { results: { data: { properties: tree[r[1]] } } });
+  }
+  if ((r = path.match(/^\/v2\/nodes\/(\d+)$/)) && m === 'DELETE') {
+    if (!tree[r[1]]) return json(404, { error: `Node ${r[1]} not found.` });
+    if (+r[1] === 2000) return json(400, { error: 'The Enterprise Workspace cannot be deleted.' });
+    delete tree[r[1]]; return json(200, {});
+  }
+  if ((r = path.match(/^\/v2\/nodes\/(\d+)\/content$/))) {
+    const n = tree[r[1]]; if (!n) return json(404, { error: `Node ${r[1]} not found.` });
+    if (n.type !== 144) return json(400, { error: `${n.name} is not a document.` });
+    return { status: 200, ct: 'text/plain', file: n.name, size: 1832 };
+  }
+  if ((r = path.match(/^\/v2\/nodes\/(\d+)\/ancestors$/))) {
+    if (!tree[r[1]]) return json(404, { error: `Node ${r[1]} not found.` });
+    const out = []; let n = tree[r[1]]; while (n) { out.unshift({ id: n.id, name: n.name, parent_id: n.parent_id }); n = tree[n.parent_id]; }
+    return json(200, { ancestors: out });
+  }
+  if (path === '/v2/search') {
+    const w = (field('where') || '').replace(/^OTName:/i, '').replace(/\*/g, '').toLowerCase();
+    if (!w) return json(400, { error: 'The where parameter is required.' });
+    const hits = Object.values(tree).filter((n) => n.name.toLowerCase().includes(w));
+    return json(200, { collection: { paging: { total_count: hits.length } }, results: hits.map((n) => ({ data: { properties: n } })) });
+  }
+  if ((r = path.match(/^\/v2\/nodes\/(\d+)\/permissions\/effective\/(\d+)$/))) {
+    if (!tree[r[1]]) return json(404, { error: `Node ${r[1]} not found.` });
+    if (+r[2] !== 1002 && +r[2] !== 1000) return json(404, { error: `Member ${r[2]} not found.` });
+    return json(200, { results: { data: { permissions: { right_id: +r[2], type: 'custom', permissions: ['see', 'see_contents', 'modify', 'add_items'] } } } });
+  }
+  if ((r = path.match(/^\/v1\/webreports\/([^/]+)$/))) {
+    const nick = decodeURIComponent(r[1]);
+    if (nick !== 'mock_report') return json(404, { error: `No WebReport with the nickname '${nick}'.` });
+    return qs.get('format') === 'json' ? json(200, { data: [{ id: 2001, name: 'Contracts', items: 3 }, { id: 2002, name: 'Invoices', items: 0 }] })
+      : { status: 200, ct: 'text/html', file: 'mock_report.html', size: 412 };
+  }
+  if (path === '/v2/ai/chat') {
+    let msgs; try { msgs = JSON.parse(field('messages') || ''); } catch (e) { return json(400, { error: 'messages is not a valid JSON array.' }); }
+    return json(200, { answer: 'The master agreement asks for 90 days written notice before the end of a term [1].', context: 'ctx-' + rnd(10), references: [{ id: 2006, name: 'Master Agreement.txt', score: 0.87 }], messages: msgs.length + 1 });
+  }
+  if ((r = path.match(/^\/v2\/members\/(\d+)$/))) {
+    return +r[1] === 1002 ? json(200, { results: { data: { properties: { id: 1002, name: 'jsmith', first_name: 'John', last_name: 'Smith', type: 0, type_name: 'User' } } } }) : json(404, { error: `Member ${r[1]} not found.` });
+  }
+  return json(200, { results: [], mock: 'Demo answer – the real mock answers every operation of the spec.' });
+}
+
+/* ---- response block ---- */
+function prettyJson(o) {
+  return esc(JSON.stringify(o, null, 2))
+    .replace(/(&quot;[^&]*?&quot;)(\s*:)/g, '<span class="k">$1</span>$2')
+    .replace(/(: )(&quot;.*?&quot;)/g, '$1<span class="s">$2</span>')
+    .replace(/(: )(-?\d+(\.\d+)?|true|false|null)(?=,?$)/gm, '$1<span class="n">$2</span>');
+}
+function renderResponse(a, rq) {
+  const ms = Math.round(40 + Math.random() * 180);
+  const size = a.empty ? 0 : a.file ? a.size : new Blob([JSON.stringify(a.body, null, 2)]).size;
+  const reason = { 200: 'OK', 400: 'Bad Request', 401: 'Unauthorized', 404: 'Not Found' }[a.status] || '';
+  const respHeaders = `Content-Type: ${a.ct}\nContent-Length: ${size}${a.file ? `\nContent-Disposition: attachment; filename="${a.file}"` : ''}\nDate: ${new Date().toUTCString()}`;
+  $('response').innerHTML = `
+    <!-- MX: Badge StatusCode (class dp-status-{first digit}), texts DurationMs / ResponseSize, download button (visible when ResponseFile has contents) -->
+    <div class="dp-resphead">
+      <span class="widget-badge dp-status-${String(a.status)[0]}">${a.status} ${reason}</span>
+      <span class="dp-muted">${ms} ms · ${size.toLocaleString()} bytes</span>
+      <span class="dp-spacer"></span>
+      ${a.file ? `<button class="btn btn-sm" onclick="toast('Downloads ${esc(a.file)}')">Download ${esc(a.file)}</button>` : ''}
+    </div>
+    <!-- MX: tab container; texts render with white-space: pre-wrap (no scroll of their own) -->
+    <ul class="nav-tabs" style="margin-top:8px">
+      <li class="active"><a href="#" data-t="rb">Body</a></li><li><a href="#" data-t="rh">Headers</a></li><li><a href="#" data-t="rs">Sent request</a></li>
+    </ul>
+    <div class="tab-pane active" id="rb">${a.empty ? `<div class="dp-empty">No body: ${esc(rq.method)} answers with the status and headers only.</div>` : a.file ?`<div class="dp-empty">Binary answer (${esc(a.ct)}). Use Download to save it.</div>` : `<pre class="dp-code">${prettyJson(a.body)}</pre>`}</div>
+    <div class="tab-pane" id="rh"><pre class="dp-code">${esc(respHeaders)}</pre></div>
+    <div class="tab-pane" id="rs"><pre class="dp-code">${previewText(rq, false)}</pre><p class="dp-hint">The request as it was sent with this answer (tokens shortened).</p></div>`;
+  $('response').querySelectorAll('.nav-tabs a').forEach((t) => t.addEventListener('click', (e) => {
+    e.preventDefault();
+    $('response').querySelectorAll('.nav-tabs li').forEach((li) => li.classList.toggle('active', li === t.parentElement));
+    $('response').querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === t.dataset.t));
+  }));
+}
+
+/* ---- settings pop-up ---- */
+function fillTarget() { $('tgtName').textContent = S.name; $('tgtUrl').textContent = route() === 'gateway' ? S.gw : S.dw; }
+$('btnSettings').addEventListener('click', () => {
+  $('sName').value = S.name; $('sGw').value = S.gw; $('sDw').value = S.dw;
+  $('sOtds').value = S.dw + '/otdsws/rest/authentication/headers'; $('sIgam').value = S.dw + '/igam/token';
+  $('settings').hidden = false;
+});
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => ($('settings').hidden = true)));
+document.querySelectorAll('input[name=ig]').forEach((r) => r.addEventListener('change', () => { const j = $('igJ').checked; $('igJwt').hidden = !j; $('igCc').hidden = j; }));
+$('sPem').addEventListener('input', () => grow($('sPem')));
+$('btnSaveSettings').addEventListener('click', () => {
+  const oldGw = S.gw, oldDw = S.dw;
+  Object.assign(S, { name: $('sName').value, gw: $('sGw').value, dw: $('sDw').value });
+  for (const [o, n] of [[oldGw, S.gw], [oldDw + '/api', S.dw + '/api']]) if ($('url').value.startsWith(o)) $('url').value = n + $('url').value.slice(o.length);
+  tok.otds = tok.igam = tok.otcs = null; tokState(); // new addresses: cached tokens dropped
+  $('settings').hidden = true; fillTarget(); refresh(); toast('Saved. The next call uses the new settings.');
+});
+
+/* start: the last request of this user is shown again (here: child nodes of the root) */
+tokState();
+applyOp(ops.find((o) => o.p === '/v2/nodes/{id}/nodes'));
+R.params[0].v = '2000'; R.params[2].v = '10'; R.params[2].on = true; renderParams(); refresh();
+</script>
+</body>
+</html>

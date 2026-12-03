@@ -1,0 +1,278 @@
+mdl 1;
+
+-- DarwinPlayground pages. Styling: themesource/darwinplayground/web/main.scss (dp-* classes).
+-- Mockup: mockups/darwin-request-console-mockup.html.
+
+/** A newer OpenAPI spec (YAML or JSON) replaces the operation list. */
+CREATE OR MODIFY PAGE DarwinPlayground.SpecUpload_Import (
+  Params: ($SpecUpload: DarwinPlayground.SpecUpload),
+  Title: 'Import API spec',
+  Layout: Atlas_Core.PopupLayout,
+  PopupWidth: 560
+) {
+  layoutgrid lgI { row { column (DesktopWidth: 12) {
+    dataview dvUpload (DataSource: $SpecUpload, FormOrientation: Vertical) {
+      dynamictext hImport (Content: 'Pick an OpenAPI 3 file (YAML or JSON). Its operations replace the current list.', Class: 'dp-hint')
+      filemanager fmSpec (Label: 'Spec file', Type: Upload, MaxFileSize: 20)
+      footer {
+        actionbutton btnCancel (Caption: 'Cancel', Action: CANCEL CHANGES)
+        actionbutton btnImport (Caption: 'Import', Action: CALL MICROFLOW DarwinPlayground.ACT_SpecUpload_Import(SpecUpload = $currentObject), ButtonStyle: Primary)
+      }
+    }
+  } } }
+};
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_SpecUpload_Open;
+/** Opens the import pop-up. */
+CREATE MICROFLOW DarwinPlayground.ACT_SpecUpload_Open ()
+BEGIN
+  $SpecUpload = CREATE DarwinPlayground.SpecUpload ();
+  SHOW PAGE DarwinPlayground.SpecUpload_Import (SpecUpload = $SpecUpload);
+END;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_SpecUpload_Open TO DarwinPlayground.Admin;
+
+/** Addresses and credentials. No fixed height: the pop-up body is the only scroll. */
+CREATE OR MODIFY PAGE DarwinPlayground.Settings_Edit (
+  Params: ($Settings: DarwinPlayground.Settings, $Request: DarwinPlayground.Request),
+  Title: 'Settings',
+  Layout: Atlas_Core.PopupLayout,
+  PopupWidth: 660
+) {
+  layoutgrid lgS { row { column (DesktopWidth: 12) {
+    dataview dvSettings (DataSource: $Settings, FormOrientation: Vertical, Class: 'dp-settings') {
+      dynamictext s1 (Content: 'General', Class: 'dp-section')
+      textbox tbName (Label: 'Name', Attribute: Name)
+      textbox tbTimeout (Label: 'Timeout (seconds)', Attribute: TimeoutSeconds)
+
+      dynamictext s2 (Content: 'Addresses', Class: 'dp-section')
+      textbox tbGw (Label: 'Gateway base URL', Attribute: GatewayBaseUrl, Class: 'dp-mono')
+      textbox tbDw (Label: 'Darwin base URL', Attribute: DarwinBaseUrl, Class: 'dp-mono')
+      textbox tbOtds (Label: 'OTDS ticket URL', Attribute: OtdsUrl, Class: 'dp-mono')
+      textbox tbIgam (Label: 'IGAM token URL', Attribute: IgamTokenUrl, Class: 'dp-mono')
+
+      dynamictext s3 (Content: 'IGAM token', Class: 'dp-section')
+      radiobuttons rbMethod (Label: 'Get token by', Attribute: IgamMethod)
+      textbox tbScope (Label: 'Scope', Attribute: IgamScope)
+      textbox tbGrant (Label: 'Grant type', Attribute: IgamGrantType)
+      container ctnCc (Visible: $currentObject/IgamMethod = DarwinPlayground.IgamMethod.ClientCredentials) {
+        textbox tbCc (Label: 'Client credentials (Base64 of id:secret)', Attribute: IgamClientCredentials, Password: true, Class: 'dp-mono')
+      }
+      container ctnJwt (Visible: $currentObject/IgamMethod = DarwinPlayground.IgamMethod.Certificate) {
+        textbox tbCid (Label: 'Client ID', Attribute: IgamClientId, Class: 'dp-mono')
+        textbox tbAud (Label: 'Audience', Attribute: IgamAudience, Class: 'dp-mono')
+        textbox tbAssert (Label: 'Client assertion type', Attribute: IgamAssertionType, Class: 'dp-mono')
+        textarea taKey (Label: 'Private key (PEM, PKCS#8)', Attribute: IgamPrivateKeyPem, NumberOfLines: 3, Class: 'dp-mono dp-grow')
+        textarea taCert (Label: 'Certificate (PEM, optional, adds x5t)', Attribute: IgamCertificatePem, NumberOfLines: 3, Class: 'dp-mono dp-grow')
+      }
+
+      dynamictext s4 (Content: 'Service account', Class: 'dp-section')
+      textbox tbUser (Label: 'User name (empty: Windows sign-on)', Attribute: ServiceAccountName)
+      textbox tbPw (Label: 'Password', Attribute: ServiceAccountPassword, Password: true)
+
+      dynamictext s5 (Content: 'Operation list', Class: 'dp-section')
+      actionbutton btnSpec (Caption: 'Import API spec…', Action: CALL MICROFLOW DarwinPlayground.ACT_SpecUpload_Open)
+
+      footer {
+        actionbutton btnCancel (Caption: 'Cancel', Action: CANCEL CHANGES)
+        actionbutton btnSave (Caption: 'Save', Action: CALL MICROFLOW DarwinPlayground.ACT_Settings_Save(Settings = $currentObject, Request = $Request), ButtonStyle: Primary)
+      }
+    }
+  } } }
+};
+
+DROP MICROFLOW IF EXISTS DarwinPlayground.ACT_Settings_Open;
+/** Opens the settings pop-up. */
+CREATE MICROFLOW DarwinPlayground.ACT_Settings_Open ($Request: DarwinPlayground.Request)
+BEGIN
+  $Settings = CALL MICROFLOW DarwinPlayground.DS_Settings();
+  SHOW PAGE DarwinPlayground.Settings_Edit (Settings = $Settings, Request = $Request);
+END;
+GRANT EXECUTE ON MICROFLOW DarwinPlayground.ACT_Settings_Open TO DarwinPlayground.Admin;
+
+/** Compose and send any Darwin request. */
+CREATE OR MODIFY PAGE DarwinPlayground.Console (
+  Title: 'Darwin request console',
+  Layout: Atlas_Core.Atlas_Default,
+  Url: 'darwin-console'
+) {
+  layoutgrid lgMain { row { column (DesktopWidth: 12) {
+    dataview dvRequest (DataSource: MICROFLOW DarwinPlayground.DS_Request, FormOrientation: Vertical, Class: 'dp-page') {
+      container ctnHead (Class: 'dp-head') {
+        container ctnTitle {
+          dynamictext txtTitle (Content: 'Darwin request console', RenderMode: H1, Class: 'dp-title')
+          dynamictext txtSub (Content: 'Pick an operation, fill in the values, press Send. Sign-in headers are filled in for you.', Class: 'dp-sub')
+        }
+        container ctnHeadRight (Class: 'dp-headright') {
+          container ctnTarget (Class: 'dp-target') {
+            dynamictext txtTarget (Content: '{1}', ContentParams: ({1} = TargetName), Class: 'dp-targetname')
+            dynamictext txtTargetUrl (Content: '{1}', ContentParams: ({1} = TargetUrl), Class: 'dp-targeturl')
+          }
+          actionbutton btnSettings (Caption: 'Settings', Action: CALL MICROFLOW DarwinPlayground.ACT_Settings_Open(Request = $currentObject))
+        }
+      }
+
+      container ctnRequest (Class: 'dp-card') {
+        dynamictext txtReqTitle (Content: 'Request', Class: 'dp-cardtitle')
+        combobox cbOperation (Label: 'Operation (type to search)', Association: DarwinPlayground.Request_Operation,
+          datasource: database from DarwinPlayground.Operation sort by Tag asc, Path asc, CaptionAttribute: Caption, filterType: contains,
+          Class: 'dp-operation',
+          OnChange: CALL MICROFLOW DarwinPlayground.ACT_Request_ApplyOperation(Request = $currentObject))
+
+        container ctnUrl (Class: 'dp-urlrow') {
+          combobox cbMethod (Label: 'Method', Attribute: HttpMethod,
+            OnChange: CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $currentObject))
+          textbox tbUrl (Label: 'URL (braces are filled from the URL parameters)', Attribute: Url, Class: 'dp-mono',
+            OnChange: CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $currentObject))
+          actionbutton btnSend (Caption: 'Send', Action: CALL NANOFLOW DarwinPlayground.NAN_Request_Send(Request = $currentObject), ButtonStyle: Primary, Class: 'dp-send')
+        }
+        dynamictext txtHint (Content: '{1}', ContentParams: ({1} = Hint), Class: 'dp-hint',
+          DynamicClasses: if $currentObject/HintIsWarning then 'dp-warn' else '')
+
+        container ctnParams (Class: 'dp-block') {
+          dynamictext txtParams (Content: 'URL parameters', Class: 'dp-blocktitle')
+          listview lvParams (DataSource: $currentObject/DarwinPlayground.ParamRow_Request, editable: true, PageSize: 10, Class: 'dp-table') {
+            container ctnParam (Class: 'dp-row dp-row-params', DynamicClasses: if $currentObject/Enabled then '' else 'dp-off') {
+              checkbox cbParam (Label: '', Attribute: Enabled, Editable: Never, ReadOnlyStyle: Control, Visible: $currentObject/Location = 'path')
+              checkbox cbParamQ (Label: '', Attribute: Enabled, Visible: $currentObject/Location != 'path',
+                OnChange: CALL MICROFLOW DarwinPlayground.OCH_ParamRow(ParamRow = $currentObject))
+              container ctnParamName (Class: 'dp-pname') {
+                dynamictext txtParamName (Content: '{1}', ContentParams: ({1} = Name), Class: 'dp-name',
+                  DynamicClasses: if $currentObject/Required then 'dp-required' else '')
+                dynamictext txtParamInfo (Content: '{1}', ContentParams: ({1} = Info), Class: 'dp-info')
+              }
+              textbox tbParamValue (Label: '', Attribute: Value, Class: 'dp-mono',
+                OnChange: CALL MICROFLOW DarwinPlayground.OCH_ParamRow_Value(ParamRow = $currentObject))
+            }
+          }
+        }
+
+        container ctnRoute (Class: 'dp-route') {
+          radiobuttons rbRoute (Label: 'Send via', Attribute: Route, Class: 'dp-segmented',
+            OnChange: CALL MICROFLOW DarwinPlayground.ACT_Request_SwitchRoute(Request = $currentObject))
+        }
+
+        container ctnSignIn (Class: 'dp-signin') {
+          actionbutton btnOtds (Caption: 'Get OTDS ticket', Action: CALL NANOFLOW DarwinPlayground.NAN_Request_GetOtds(Request = $currentObject), Class: 'btn-sm')
+          dynamictext stOtds (Content: '{1}', ContentParams: ({1} = OtdsState), Class: 'dp-tokstate',
+            DynamicClasses: if startsWith($currentObject/OtdsState, 'valid') then 'dp-ok' else '')
+          actionbutton btnIgam (Caption: 'Get IGAM token', Action: CALL MICROFLOW DarwinPlayground.ACT_Request_GetIgamToken(Request = $currentObject), Class: 'btn-sm')
+          dynamictext stIgam (Content: '{1}', ContentParams: ({1} = IgamState), Class: 'dp-tokstate',
+            DynamicClasses: if startsWith($currentObject/IgamState, 'valid') then 'dp-ok' else '')
+          actionbutton btnOtcs (Caption: 'Get service ticket', Action: CALL MICROFLOW DarwinPlayground.ACT_Request_GetServiceTicket(Request = $currentObject), Class: 'btn-sm')
+          dynamictext stOtcs (Content: '{1}', ContentParams: ({1} = OtcsState), Class: 'dp-tokstate',
+            DynamicClasses: if startsWith($currentObject/OtcsState, 'valid') then 'dp-ok' else '')
+          checkbox cbAuto (Label: 'Sign in automatically on Send', Attribute: AutoSignIn, Class: 'dp-auto')
+        }
+
+        tabcontainer tabsRequest (Class: 'dp-tabs') {
+          tabpage tpHeaders (Caption: 'Headers') {
+            listview lvHeaders (DataSource: $currentObject/DarwinPlayground.HeaderRow_Request, editable: true, PageSize: 100, Class: 'dp-table') {
+              container ctnHeader (Class: 'dp-row dp-row-headers', DynamicClasses: if $currentObject/Enabled then '' else 'dp-off') {
+                checkbox cbHeader (Label: '', Attribute: Enabled,
+                  OnChange: CALL MICROFLOW DarwinPlayground.OCH_HeaderRow(HeaderRow = $currentObject))
+                textbox tbKey (Label: '', Attribute: Key, Class: 'dp-mono',
+                  OnChange: CALL MICROFLOW DarwinPlayground.OCH_HeaderRow(HeaderRow = $currentObject))
+                textbox tbHeaderValue (Label: '', Attribute: Value, Class: 'dp-mono',
+                  OnChange: CALL MICROFLOW DarwinPlayground.OCH_HeaderRow_Value(HeaderRow = $currentObject))
+                dynamictext txtSource (Content: '{1}', ContentParams: ({1} = Source), Class: 'dp-badge')
+                actionbutton btnHeaderDel (Caption: '×', Action: CALL MICROFLOW DarwinPlayground.ACT_HeaderRow_Remove(HeaderRow = $currentObject), Class: 'dp-x')
+              }
+            }
+            container ctnHeaderFoot (Class: 'dp-tablefoot') {
+              actionbutton btnAddHeader (Caption: '+ Add header', Action: CALL MICROFLOW DarwinPlayground.ACT_Request_AddHeader(Request = $currentObject), Class: 'btn-sm')
+              dynamictext hHeader (Content: 'Content-Type is added by the body type; add your own here to override it.', Class: 'dp-hint')
+            }
+          }
+          tabpage tpBody (Caption: 'Body') {
+            radiobuttons rbBody (Label: '', Attribute: BodyType, Class: 'dp-segmented',
+              OnChange: CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $currentObject))
+            container ctnNoBody (Visible: $currentObject/BodyType = DarwinPlayground.BodyType.NoBody) {
+              dynamictext hNone (Content: 'No body is sent with this request.', Class: 'dp-hint')
+            }
+            container ctnFields (Visible: $currentObject/BodyType = DarwinPlayground.BodyType.Form or $currentObject/BodyType = DarwinPlayground.BodyType.Multipart) {
+              checkbox cbShowAll (Label: 'Show all fields (otherwise enabled, required and file fields)', Attribute: ShowAllFields)
+              listview lvFields (DataSource: $currentObject/DarwinPlayground.FieldRow_Request, editable: true, PageSize: 10, Class: 'dp-table') {
+                container ctnField (Class: 'dp-row dp-row-fields', Visible: $currentObject/Enabled or $currentObject/Required or $currentObject/FieldType = DarwinPlayground.FieldType.File or $dvRequest/ShowAllFields, DynamicClasses: if $currentObject/Enabled then '' else 'dp-off') {
+                  checkbox cbField (Label: '', Attribute: Enabled,
+                    OnChange: CALL MICROFLOW DarwinPlayground.OCH_FieldRow(FieldRow = $currentObject))
+                  container ctnFieldName (Class: 'dp-pname') {
+                    textbox tbFieldName (Label: '', Attribute: Name, Class: 'dp-mono dp-namebox',
+                      OnChange: CALL MICROFLOW DarwinPlayground.OCH_FieldRow(FieldRow = $currentObject))
+                    dynamictext txtFieldInfo (Content: '{1}', ContentParams: ({1} = Info), Class: 'dp-info',
+                      DynamicClasses: if $currentObject/Required then 'dp-required' else '')
+                  }
+                  dynamictext txtFieldType (Content: '{1}', ContentParams: ({1} = FieldType), Class: 'dp-badge')
+                  textarea taFieldValue (Label: '', Attribute: Value, NumberOfLines: 1, Class: 'dp-mono dp-grow',
+                    Visible: $currentObject/FieldType != DarwinPlayground.FieldType.File,
+                    OnChange: CALL MICROFLOW DarwinPlayground.OCH_FieldRow_Value(FieldRow = $currentObject))
+                  dynamictext txtFileHint (Content: 'Tick to choose a file below; it is sent in this part.', Class: 'dp-hint',
+                    Visible: $currentObject/FieldType = DarwinPlayground.FieldType.File)
+                  actionbutton btnFieldDel (Caption: '×', Action: CALL MICROFLOW DarwinPlayground.ACT_FieldRow_Remove(FieldRow = $currentObject), Class: 'dp-x')
+                }
+              }
+              container ctnFieldFoot (Class: 'dp-tablefoot') {
+                actionbutton btnAddField (Caption: '+ Add field', Action: CALL MICROFLOW DarwinPlayground.ACT_Request_AddField(Request = $currentObject), Class: 'btn-sm')
+                dynamictext hBodyField (Content: 'Darwin''s body field carries the JSON; edit it like any other value.', Class: 'dp-hint')
+              }
+              container ctnFile (Class: 'dp-file', Visible: $currentObject/BodyType = DarwinPlayground.BodyType.Multipart) {
+                dataview dvFile (DataSource: $currentObject/DarwinPlayground.Request_UploadFile, FormOrientation: Vertical) {
+                  filemanager fmUpload (Label: 'File to upload', Type: Upload, MaxFileSize: 100)
+                  actionbutton btnAttach (Caption: 'Attach file', Action: SAVE CHANGES with (ClosePage: false), Class: 'btn-sm')
+                }
+                actionbutton btnUpdate (Caption: 'Update preview', Action: CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $currentObject), Class: 'btn-sm')
+              }
+            }
+            container ctnJson (Visible: $currentObject/BodyType = DarwinPlayground.BodyType.Json) {
+              textarea taJson (Label: 'JSON', Attribute: JsonBody, NumberOfLines: 8, Class: 'dp-mono dp-grow',
+                OnChange: CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $currentObject))
+            }
+          }
+        }
+
+        container ctnPreview (Class: 'dp-preview') {
+          container ctnPreviewHead (Class: 'dp-previewhead') {
+            dynamictext txtPreviewTitle (Content: 'What will be sent', Class: 'dp-blocktitle')
+            checkbox cbWire (Label: 'Wire format (full tokens, encoded body)', Attribute: WireFormat,
+              OnChange: CALL MICROFLOW DarwinPlayground.SUB_Request_Refresh(Request = $currentObject))
+          }
+          dynamictext txtPreview (Content: '{1}', ContentParams: ({1} = Preview), Class: 'dp-code')
+        }
+      }
+
+      container ctnResponse (Class: 'dp-card') {
+        dynamictext txtResTitle (Content: 'Response', Class: 'dp-cardtitle')
+        container ctnNothing (Visible: not($currentObject/HasResponse), Class: 'dp-empty') {
+          dynamictext txtNothing (Content: 'Nothing sent yet.')
+        }
+        container ctnAnswer (Visible: $currentObject/HasResponse) {
+          container ctnResHead (Class: 'dp-resphead') {
+            dynamictext txtStatus (Content: '{1}', ContentParams: ({1} = StatusText), Class: 'dp-status',
+              DynamicClasses: if $currentObject/StatusClass = 2 then 'dp-status-2' else if $currentObject/StatusClass = 3 or $currentObject/StatusClass = 4 then 'dp-status-4' else 'dp-status-5')
+            dynamictext txtMeta (Content: '{1}', ContentParams: ({1} = Meta), Class: 'dp-meta')
+            container ctnDownload (Class: 'dp-download', Visible: $currentObject/HasFile) {
+              dataview dvResponseFile (DataSource: $currentObject/DarwinPlayground.Request_ResponseFile) {
+                filemanager fmDownload (Label: 'Download', Type: Download)
+              }
+            }
+          }
+          tabcontainer tabsResponse (Class: 'dp-tabs') {
+            tabpage tpResBody (Caption: 'Body') {
+              dynamictext txtBody (Content: '{1}', ContentParams: ({1} = ResponseBody), Class: 'dp-code')
+            }
+            tabpage tpResHeaders (Caption: 'Headers') {
+              dynamictext txtResHeaders (Content: '{1}', ContentParams: ({1} = ResponseHeaders), Class: 'dp-code')
+            }
+            tabpage tpResSent (Caption: 'Sent request') {
+              dynamictext txtSent (Content: '{1}', ContentParams: ({1} = SentRequest), Class: 'dp-code')
+              dynamictext hSent (Content: 'The request as it was sent for this answer (tokens shortened).', Class: 'dp-hint')
+            }
+          }
+        }
+      }
+    }
+  } } }
+};
+
+GRANT VIEW ON PAGE DarwinPlayground.Console TO DarwinPlayground.Admin;
+GRANT VIEW ON PAGE DarwinPlayground.Settings_Edit TO DarwinPlayground.Admin;
+GRANT VIEW ON PAGE DarwinPlayground.SpecUpload_Import TO DarwinPlayground.Admin;

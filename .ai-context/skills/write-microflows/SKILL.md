@@ -15,18 +15,18 @@ description: "Microflow syntax reference in MDL — every activity type, control
 | 62-76 | Changing an Existing Microflow |
 | 77-95 | When to Use a Microflow vs a Nanoflow |
 | 96-112 | Key Differences from Nanoflows |
-| 113-266 | Microflow Structure |
-| 267-344 | Variable Declarations |
-| 345-402 | Operators |
-| 403-419 | Logging |
-| 420-445 | Special Values |
-| 446-492 | Complete Example |
-| 493-549 | Calling Microflows |
-| 550-576 | Page Navigation |
-| 577-593 | Validation Checklist |
-| 594-605 | Tips for Success |
-| 606-612 | Related Documentation |
-| 613-725 | Quick Reference |
+| 113-267 | Microflow Structure |
+| 268-345 | Variable Declarations |
+| 346-403 | Operators |
+| 404-420 | Logging |
+| 421-446 | Special Values |
+| 447-493 | Complete Example |
+| 494-550 | Calling Microflows |
+| 551-578 | Page Navigation |
+| 579-595 | Validation Checklist |
+| 596-607 | Tips for Success |
+| 608-614 | Related Documentation |
+| 615-727 | Quick Reference |
 
 <!-- /skill-index -->
 # Mendix Microflow Skill
@@ -69,17 +69,17 @@ Choose the mode by who owns the microflow ([choose-edit-mode](../choose-edit-mod
   (targets from `describe microflow X with handles`). `create or modify` of `describe`
   output patches too: unchanged writes nothing; a statement (even one whose handler returns), guard
   clause, `return` value, `if` condition, header clause, parameter (added/retyped; removed only if unused) or stated `@position`/`@start` change is
-  patched in place (a move keeps the node's flows), as is a loop-body activity with new values ([an insert needing room past a stated `@position`](reference/pitfalls.md#13-inserting-where-the-script-states-every-position)). A redrawn
-  `@anchor`/`@curve`, other loop-body change, error handler or other `return` added/taken away rebuilds under
-  mdl 0 (`MDL-V1-REBUILD`: IDs renumbered, merges and curves lost) and is refused under `mdl 1;`. **To add,
-  remove or reorder in a loop body, `alter … replace` the whole loop** ([pitfalls](reference/pitfalls.md#11-changing-something-inside-a-loop-body)). **To rebuild deliberately, `drop` and `create` in ONE script** — the grants carry only within it ([pitfalls](reference/pitfalls.md#drop--create-is-still-a-new-document)).
+  patched in place (a move keeps the node's flows; an activity changed into one of the same kind — an expression, a `where`, a member value, an argument — keeps its `$ID` and its action's, and the properties MDL cannot state — its documentation, a REST call's proxy — reported `edited in place`), as are plain activities added, removed, reordered or changed in a loop body ([an insert needing room past a stated `@position`](reference/pitfalls.md#13-inserting-where-the-script-states-every-position)). A redrawn
+  `@anchor`/`@curve`, a decision/loop/`return` added or changed inside a loop body, error handler or other `return` added/taken away rebuilds under
+  mdl 0 (`MDL-V1-REBUILD`: IDs renumbered, merges and curves lost) and is refused under `mdl 1;`. **To put a
+  decision or loop in a loop body, `alter … replace body of loop $X in $Xs with begin … end;`** — the loop keeps its `$ID` ([pitfalls](reference/pitfalls.md#11-changing-something-inside-a-loop-body)); a decision `alter … insert` put in is taken out by a re-run, `drop` or `replace` ([pitfalls](reference/pitfalls.md#15-taking-out-a-decision-another-script-put-in)). **To rebuild deliberately, `drop` and `create` in ONE script** — the grants carry only within it ([pitfalls](reference/pitfalls.md#drop--create-is-still-a-new-document)); a flow with an `-- Unsupported action` line cannot be rebuilt (the rebuild would delete it, so it is refused), so change it in place.
 
 ## When to Use a Microflow vs a Nanoflow
 
 | Scenario | Use |
 |----------|-----|
 | Querying the database | Microflow |
-| Calling REST services or external actions, or sending email (`send email`, 11.13+) | Microflow |
+| Calling REST services or external actions, sending email (`send email`, 11.13+), or reporting metrics (`increment counter`, `set gauge`; `mxcli syntax microflow.metrics`) | Microflow |
 | Running Java actions | Microflow |
 | File generation or download | Microflow |
 | Transactional commits (rollback on error) | Microflow |
@@ -189,6 +189,7 @@ alternative. Java and JavaScript actions have one entry each and use the shorter
 `@excluded` before a `create microflow` marks the document **"Exclude from project"**
 (the same checkbox Studio Pro offers). The document stays in the `.mpr`, does not
 build, and `list microflows` reports it in the `Excluded` column.
+**On a statement** it disables that one activity instead — see [disabled activities](reference/control-flow.md#disabled-activities--excluded-on-a-statement).
 
 ```mdl
 mdl 1;
@@ -379,7 +380,7 @@ set $Result = $A and $B;    -- Logical AND
 set $Result = $A or $B;     -- Logical OR
 set $Result = not $A;       -- Logical NOT
 
--- Complex expressions
+@caption 'Can process?'   -- a decision's caption is drawn in its diamond: a phrase, not the condition (MDL-CAPTION01)
 if $IsActive and $IsValid and $HasStock then
   set $CanProcess = true;
 end if;
@@ -410,11 +411,11 @@ log error 'Error message';
 
 -- With node name
 log info node 'OrderService' 'Processing order';
-log warning node 'ValidationService' 'Invalid data detected';
+log warning node 'ValidationService' 'Item {1} is invalid' with ({1} = $Nr);  -- a { is {n} or {{ (CE0712, pitfalls §19)
 
 -- With variables (use concatenation)
 log info node 'OrderService' 'Order processed: ' + $OrderNumber;
-log error node 'Service' 'Error: ' + $ErrorMessage;
+log error node 'Service' 'Error: ' + $ErrorMessage with stacktrace;  -- ticks "Include latest stack trace"
 ```
 
 ## Special Values
@@ -438,7 +439,7 @@ toString($value)           -- Convert to string
 > **MDL044 also blocks `mxcli exec`**, not just `check`: a call to a name Mendix
 > has no built-in for is CE0117 at build time, so exec refuses to write the
 > microflow or nanoflow (log messages included). Not real: `currentDeviceType()`,
-> `[%CurrentDeviceType%]` (a CE0117 `check` misses) and `trunc()` (use
+> `[%CurrentDeviceType%]` (MDL-TOKEN01, which knows the token names Mendix has) and `trunc()` (use
 > `round`/`floor`/`ceil`). If exec rejects a function you believe IS a Mendix
 > built-in, build it once and — if mxbuild accepts it — add it to `funcTable` in
 > `mdl/exprcheck/func_checker.go`; that table is the rule's only allow-list.
@@ -561,6 +562,7 @@ parameter name: `call microflow`, `show page`, and widget actions
 (`action: show page Module.Page(Param = $value)`) alike. `$Param = $value` and
 `Param: $value` still parse but are deprecated (MDL-DEPR006/007); `mxcli fmt
 --upgrade` rewrites them.
+Settings follow in a `with` list: `show page M.P with NumberOfPagesToClose = 1;` closes the current page first (an Integer expression; unstated closes none) — as an argument, `(NumberOfPagesToClose: 1)` is CE1613.
 
 ### CLOSE PAGE
 
@@ -629,7 +631,7 @@ commit $var [without events] [refresh];
 
 ### Flow Control Pattern
 ```mdl
-if condition then ... [else ...] end if;
+[@caption 'Order valid?'] if condition then ... [else ...] end if;   -- caption a compound or long condition with a short phrase
 loop $var in $list begin ... end loop;
 return $value;
 ```
@@ -643,8 +645,8 @@ $var/Module.AssociationName/attribute   -- Chained
 
 ### Annotation Pattern
 ```mdl
-@position(200, 200)          -- optional: omit it and mxcli lays the flow out; to re-arrange an existing flow run `mxcli layout flows`
-@caption 'Persist order'
+@position(200, 200)          -- optional: omit it and mxcli lays the flow out in the project's layout-config.yaml style (never imitate a style with @position; never write a `@mxcli-layout:` doc line — mxcli no longer stores the style in the flow and removes an old one on the next write); to re-arrange an existing flow run `mxcli layout flows`; inside a LOOP body @position is in the loop BOX's coordinates (from its top-left), not the canvas's (ako/mxcli#2564); `check` warns MDL-LOOP01 when a body looks written in canvas coordinates
+@caption 'Persist order'      -- on an if: a short phrase ('Has stints?'); without one the whole condition is the diamond's caption (MDL-CAPTION01, lint CONV012)
 @color Green
 @annotation 'Note about the next activity'
 commit $Order;                                          -- Annotations apply here
@@ -669,7 +671,7 @@ Geometry is `position: (x, y)` and `size: (w, h)`; omitted, the note goes 100px
 above the activity at 200×50 (60px per extra), and DESCRIBE omits it again.
 **An `@annotation` before a statement's `@position`/`@caption`/`@color`/`@anchor`
 is a free note**, attached to nothing (where DESCRIBE prints one): put an
-activity's own notes after them.
+activity's own notes after them. In an `alter` fragment, attach a note the flow already has by its text, `@annotation(existing: '…')` — never by a describe `id:` ([pitfalls §14](reference/pitfalls.md#14-attaching-an-inserted-statement-to-a-note-the-flow-already-has)). A line from a note to the start event or to another note is `link: start` / `link: n1` on that note.
 
 ### Page Navigation Pattern
 ```mdl

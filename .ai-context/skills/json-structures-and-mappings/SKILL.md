@@ -12,18 +12,18 @@ description: "Create and manage JSON structures, import mappings and export mapp
 |---|---|
 | 33-110 | Key Concepts |
 | 111-122 | Export Mappings |
-| 123-187 | JSON Structures |
-| 188-229 | Message Definitions |
-| 230-390 | Import Mappings |
-| 391-488 | Export Mappings |
-| 489-506 | Starting a Mapping Below the Payload Root |
-| 507-576 | Microflow Actions |
-| 577-589 | Browse |
-| 590-637 | Export Workflow: PE → NPE → JSON |
-| 638-644 | Realistic Example: Countries REST API |
-| 645-668 | Placing Documents in Folders |
-| 669-684 | Documentation |
-| 685-699 | Common Mistakes |
+| 123-188 | JSON Structures |
+| 189-235 | Message Definitions |
+| 236-401 | Import Mappings |
+| 402-499 | Export Mappings |
+| 500-517 | Starting a Mapping Below the Payload Root |
+| 518-601 | Microflow Actions |
+| 602-614 | Browse |
+| 615-662 | Export Workflow: PE → NPE → JSON |
+| 663-669 | Realistic Example: Countries REST API |
+| 670-693 | Placing Documents in Folders |
+| 694-709 | Documentation |
+| 710-724 | Common Mistakes |
 
 <!-- /skill-index -->
 # JSON Structures, Import Mappings & Export Mappings
@@ -174,6 +174,7 @@ this structure carries, and it is one of the two names a member resolves by.
 - A root-level array has no key: `item of 'Root' as 'Entry'`.
 - An entry whose key is not in the snippet is an error (`MDL-JSON01`), as is
   `item of` on something that is not an array (`MDL-JSON02`).
+- A custom name is ASCII letters, digits and `_`, not starting with a digit, and not a reserved word in any case (`Owner`, `Type`, `Id`, `class`, ...): else `MDL-JSON03` (CE9524).
 
 ### Browse
 
@@ -205,6 +206,11 @@ A bare name is an attribute; `Assoc/Module.Entity` is an association. **Name the
 target entity** — the stored cardinality follows the direction of traversal and
 the association's type, so a `Reference` gives a single object one way and a list
 the other, while a `ReferenceSet` is a list both ways.
+
+The association must also connect the entity the element sits under to the element's
+own entity (either direction; a generalization of either is fine). Any other one is
+CE0295 "Association '...' is not allowed"; `check` refuses it as MDL100, in import and
+export mappings alike.
 
 **Mendix 11.15 removed collections.** Each definition is its own document, and
 a mapping names it in two parts. The collection form is refused on 11.15, and
@@ -384,7 +390,12 @@ create import mapping Module.IMM_Embed
 
 Using `parameter` without declaring one is refused — the build reports it as
 CE0279. The declared entity must match the microflow's parameter type, which the
-build checks as CE0282.
+build checks as CE0282. A handler's `P: member` is checked the same way: a
+String parameter takes any member, a Decimal parameter also an Integer, a Long
+parameter an Integer, and every other type only its own (CE0282, `check` MDL107).
+
+The **activity** that calls such a mapping passes the object in its settings
+list, `(Parameter: $Obj)` — see "Settings" under Import from Mapping below.
 
 ---
 
@@ -515,6 +526,20 @@ $PetResponse = import from mapping Module.IMM_Pet($JsonContent);
 -- Without result variable (persistent entities, stores to DB)
 import from mapping Module.IMM_Pet($JsonContent);
 ```
+
+#### Settings — the input object and the commit mode
+
+A settings list after the source variable holds the activity's dialog:
+
+```sql
+import from mapping Module.IMM_Embed($Json) (Parameter: $Collection);
+$Pets = import from mapping Module.IMM_Pets($Json) (Commit: No) all;
+```
+
+- `Parameter: $Obj` — the mapping's input object. **Required** for a mapping
+  declared with `parameter Module.Entity` (without it mxbuild reports CE0244),
+  and refused on a mapping without one (CE0246); `exec` refuses both.
+- `Commit: Yes | YesWithoutEvents | No` — omitted means YesWithoutEvents.
 
 #### Range — how much of the result to bind
 

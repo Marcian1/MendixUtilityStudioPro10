@@ -10,17 +10,18 @@ description: "Share data between Mendix apps over OData — published services, 
 
 | lines | section |
 |---|---|
-| 30-42 | Reference files |
-| 43-52 | When to Use This Skill |
-| 53-71 | MetadataUrl Formats |
-| 72-123 | Refreshing the Cached Contract |
-| 124-152 | ServiceUrl Must Be a Constant |
-| 153-191 | Architecture Overview |
-| 192-224 | API Versioning |
-| 225-270 | Folder Organization |
-| 271-282 | Module Organization Conventions |
-| 283-304 | Checklist |
-| 305-332 | Exploration Commands |
+| 31-43 | Reference files |
+| 44-53 | When to Use This Skill |
+| 54-74 | MetadataUrl Formats |
+| 75-126 | Refreshing the Cached Contract |
+| 127-155 | ServiceUrl Must Be a Constant |
+| 156-164 | Writing to an External Entity |
+| 165-203 | Architecture Overview |
+| 204-236 | API Versioning |
+| 237-282 | Folder Organization |
+| 283-294 | Module Organization Conventions |
+| 295-316 | Checklist |
+| 317-344 | Exploration Commands |
 
 <!-- /skill-index -->
 # OData Data Sharing Between Mendix Apps
@@ -64,6 +65,8 @@ long build-outs are next door:
 - Relative paths (with or without `./`) are **automatically converted** to absolute `file://` URLs in the Mendix model
 - This ensures Studio Pro can properly detect local file vs HTTP metadata sources (radio button in UI)
 - Example: `./metadata/service.xml` → `file:///absolute/path/to/project/metadata/service.xml`
+- Re-running the script from a checkout at another path (another machine, a moved folder, a git worktree) leaves that stored URL alone when it names the same project file, so the client reports `Unchanged` instead of being rewritten to the new path
+- `describe` prints a stored URL inside the project directory as `./<path>`, so a script generated from the model stays portable; executing it leaves the client unchanged
 
 **Path Resolution (before normalization):**
 - With project loaded (`-p` flag or REPL): relative paths are resolved against the `.mpr` file's directory
@@ -149,6 +152,15 @@ CREATE CONSUMED ODATA SERVICE ProductClient.ProductDataApiClient (
 ```
 
 This enforces Mendix best practice of externalizing configuration values for different environments.
+
+## Writing to an External Entity
+
+A changed external object is saved with `send external object $Obj [refresh];`
+and removed with `delete external object $Obj [refresh];` — Studio Pro's *Send
+external object* / *Delete external object*. A plain `commit` or `delete` on an
+external entity is a Studio Pro error. The entity set must allow it (Updatable /
+Deletable in `$metadata`, else CE9435), and `on error continue` is refused
+(CE6035); `mxcli syntax odata.write` has the rest.
 
 ## Architecture Overview
 

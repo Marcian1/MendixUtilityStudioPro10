@@ -13,12 +13,12 @@ description: "Create and call custom Java actions — extending Mendix with serv
 | 28-39 | Reference files |
 | 40-48 | When to Use This Skill |
 | 49-55 | Overview |
-| 56-355 | Part 2.5: Creating Java Actions in MDL |
-| 356-549 | Part 3: Calling Java Actions from MDL |
-| 550-563 | Validation Checklist |
-| 564-574 | Common Errors |
-| 575-582 | Related Documentation |
-| 583-664 | Quick Reference |
+| 56-394 | Part 2.5: Creating Java Actions in MDL |
+| 395-588 | Part 3: Calling Java Actions from MDL |
+| 589-603 | Validation Checklist |
+| 604-614 | Common Errors |
+| 615-622 | Related Documentation |
+| 623-704 | Quick Reference |
 
 <!-- /skill-index -->
 # Mendix Java Actions Skill
@@ -56,6 +56,15 @@ Java actions allow you to extend Mendix with custom Java code. The workflow is:
 ## Part 2.5: Creating Java Actions in MDL
 
 MDL supports defining Java actions with inline Java code using `create java action`.
+
+**The body is not in the model.** The statement stores the action (parameters,
+return type) in a unit and writes the `as $$ … $$` body to
+`javasource/<module>/actions/<Name>.java`. Commit that file with the `.mpr` and
+`mprcontents/`: a commit of the model alone gives a clone an action with no logic.
+`exec` names each file it writes there on its own line —
+`Wrote javasource/<module>/actions/<Name>.java (Java action body; commit it with the model)` —
+and ends with `Files changed outside the model: N (…)`. `mxcli git commit` stages
+them for you.
 
 ### Basic Syntax
 
@@ -100,6 +109,36 @@ $$;
 A trailing `-- text` after a parameter is an ordinary comment and is **not stored**.
 On `create or modify`, leaving either out keeps what is stored; a new action gets
 no descriptions and `ReturnValueName`. The same forms apply to JavaScript actions.
+
+The action's own `/** … */` (before `create`) is its documentation, and the `.java`
+file carries it as the class javadoc above `public class`, byte for byte as mxbuild
+writes it — so a rewrite followed by a build leaves the file unchanged
+(ako/mxcli#1700). A rewrite without one keeps the stored documentation, in the
+model and in the file.
+
+### Helper Code and Imports
+
+A helper the body calls goes in the file's EXTRA CODE section, beside
+`executeAction()`: `extra code $$ … $$` after the body. An `import` line in the
+body goes to the file's import list. Studio Pro keeps both when it regenerates
+the file, and so does `create or modify` without the clause — `extra code $$ $$`
+clears the section. `describe java action` prints both, so its output rebuilds
+the same file on another project (ako/mxcli#1702):
+
+```mdl
+mdl 1;
+create java action Module.Twice(N: integer not null) returns integer
+as $$
+import java.util.Objects;
+
+return twice(Objects.requireNonNull(N));
+$$
+extra code $$
+private static long twice(long n) {
+	return n * 2L;
+}
+$$;
+```
 
 ### Type Parameters (Generics)
 
@@ -254,7 +293,7 @@ from describe output has changed an action's export level to Public. Check it ag
 | `decimal` | Decimal number |
 | `boolean` | True/false |
 | `datetime` | Date and time |
-| `Module.Entity` | Entity reference |
+| `Module.Entity` | Entity reference — or an enumeration, when `Module.Entity` names one (the project decides; a name that is neither is refused) |
 | `list of Module.Entity` | List of entities |
 | `stringtemplate(sql)` | SQL/OQL query template with parameters |
 | `stringtemplate(text)` | Text template with parameters |
@@ -555,6 +594,7 @@ Before deploying Java actions, verify:
 - [ ] All parameters are defined with correct types
 - [ ] Return type matches what you return in Java
 - [ ] Code is only between `begin user CODE` / `end user CODE` markers
+- [ ] `javasource/<module>/actions/<Name>.java` is committed with the model
 - [ ] Proper null checks for all parameters
 - [ ] Exception handling with logging
 - [ ] No hardcoded credentials or sensitive data
