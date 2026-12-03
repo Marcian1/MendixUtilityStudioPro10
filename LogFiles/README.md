@@ -70,12 +70,12 @@ SE_Cleanup (01:00 UTC): deletes lines, day files and day totals older than Reten
   - one row per UTC day with lines, errors, warnings and file size;
   - Download, plus Build file for today.
 - **Settings**:
-  - per-node Debug/Trace for 1, 2, 4, 8, 12, 16 or 24 hours;
+  - per-node Debug/Trace for 1, 2, 4, 8, 12, 16 or 24 hours, or 2, 5, 14 or 30 days;
   - capture on/off;
   - level for all nodes;
   - maximum lines per day (above it only Warning and higher);
   - retention with Clean up now;
-  - per-node levels: any node name, also one that has not logged yet. Debug/Trace end after 1 to 24 hours.
+  - per-node levels: any node name, also one that has not logged yet. Debug/Trace end after 1 hour to 30 days.
 
 ## Known limits
 - Not tested with two instances at once locally (the design keeps per-instance counters in separate rows).

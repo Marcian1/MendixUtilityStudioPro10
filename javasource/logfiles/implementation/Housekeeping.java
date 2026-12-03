@@ -93,6 +93,7 @@ public final class Housekeeping {
         overview.setValue(userCtx, "State", !enabled ? "Paused" : limited ? "Limited" : "On");
         overview.setValue(userCtx, "LinesToday", t[0]);
         overview.setValue(userCtx, "ErrorsToday", t[1]);
+        overview.setValue(userCtx, "WarningsToday", t[2]);
         overview.setValue(userCtx, "DroppedToday", t[3]);
         overview.setValue(userCtx, "StoredLines", stored);
         overview.setValue(userCtx, "RetentionDays", (int) days);

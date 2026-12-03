@@ -83,3 +83,12 @@
 - Known limits: Send does not retry after a 401 (press the Get buttons); credentials are stored as plain text; certificate (JWT) sign-in and security level On are untested; CONV013 warnings (Java actions use Rollback error handling) were left, they catch their own errors.
 - Review fixes (2026-12-03): the request URL follows a changed base address; a settings change also removes the sign-in headers; Send refuses a ticked file field without a file; file rows are always shown; typing a header value ticks it; `ShowAllFields` moved into script 40 and script 44 removed (40-43 replayed on a clean copy of HEAD, mxbuild 0 errors). Verified against the mock. Testing note: in a hidden browser pane, values set by script in the Settings pop-up are not saved; type them with real input.
 - Module package: `mpks/DarwinPlayground.mpk` (see `mpks/README.md`). `userlib/snakeyaml-2.2.jar.DarwinPlayground.RequiredLib` makes `mx create-module-package -l` take only that jar.
+
+## 2026-12-03 LogFiles: new styling, node levels up to 30 days
+
+- `LevelDuration` gained D2/D5/D14/D30; `Overview` gained `WarningsToday`; header, tiles, tabs, grids and the add pop-up restyled.
+- Changing a Data grid 2 column from attribute to custom content with `create or modify page` left a hidden column value
+  (CE0463 on `gridLevels`). `drop page` + create in one script cleared it.
+- Client expressions reject `formatDecimal(...)` in a text template (CE0117), so the tile numbers have no thousands separators.
+- `exports/LogFiles.mpk` rebuilt with these changes (import into another app not re-tested). Export again from the project folder:
+  `mx create-module-package -m -l -e "^(widgets|vendorlib|resources)" -d exports MendixUtilityStudioPro10.mpr LogFiles` (without `resources` in the exclude, -l also packs DarwinPlayground's API spec).

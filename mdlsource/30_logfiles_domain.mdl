@@ -38,7 +38,11 @@ CREATE OR MODIFY ENUMERATION LogFiles.LevelDuration (
   H8 '8 hours',
   H12 '12 hours',
   H16 '16 hours',
-  H24 '24 hours'
+  H24 '24 hours',
+  D2 '2 days',
+  D5 '5 days',
+  D14 '14 days',
+  D30 '30 days'
 );
 
 CREATE OR MODIFY ENUMERATION LogFiles.CaptureState (
@@ -146,6 +150,7 @@ CREATE OR MODIFY NON-PERSISTENT ENTITY LogFiles.Overview (
   State: Enumeration(LogFiles.CaptureState),
   LinesToday: Long DEFAULT 0,
   ErrorsToday: Long DEFAULT 0,
+  WarningsToday: Long DEFAULT 0,
   DroppedToday: Long DEFAULT 0,
   StoredLines: Long DEFAULT 0,
   LastCleanupAt: DateTime,

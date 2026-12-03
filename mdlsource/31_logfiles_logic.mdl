@@ -193,6 +193,10 @@ BEGIN
         else if $NodeLevel/Duration = LogFiles.LevelDuration.H12 then 12
         else if $NodeLevel/Duration = LogFiles.LevelDuration.H16 then 16
         else if $NodeLevel/Duration = LogFiles.LevelDuration.H24 then 24
+        else if $NodeLevel/Duration = LogFiles.LevelDuration.D2 then 48
+        else if $NodeLevel/Duration = LogFiles.LevelDuration.D5 then 120
+        else if $NodeLevel/Duration = LogFiles.LevelDuration.D14 then 336
+        else if $NodeLevel/Duration = LogFiles.LevelDuration.D30 then 720
         else 2)
   );
   COMMIT $NodeLevel WITH EVENTS REFRESH;

@@ -61,13 +61,13 @@ CREATE OR MODIFY PAGE LogFiles.NodeLevel_New (
     dataview dvNode (DataSource: $NodeLevel, FormOrientation: Vertical) {
       textbox tbNode (Label: 'Node', Attribute: Node, SubmitBehaviour: WhileEditing, SubmitOnInputDelay: 300)
       dynamictext hNode (Content: 'Type any node name, for example UserCommons, also one that has not logged yet. Nodes this app has used:', Class: 'lf-hint')
-      listview lvSeen (DataSource: DATABASE LogFiles.SeenNode WHERE [contains(Name, $currentObject/Node)] SORT BY Name ASC, PageSize: 30, Class: 'lf-chips') {
+      listview lvSeen (DataSource: DATABASE LogFiles.SeenNode WHERE [contains(Name, $currentObject/Node)] SORT BY Name ASC, PageSize: 12, Class: 'lf-chips') {
         container ctnChip (Class: 'lf-chip', OnClick: CALL NANOFLOW LogFiles.NAN_NodeLevel_Pick(NodeLevel = $NodeLevel, SeenNode = $currentObject)) {
           dynamictext txtChip (Content: '{1}', ContentParams: ({1} = Name))
         }
       }
-      combobox ddLevel (Label: 'Level', Attribute: Level)
-      combobox ddDuration (Label: 'For', Attribute: Duration,
+      radiobuttons rbNewLevel (Label: 'Level', Attribute: Level, Class: 'lf-segmented lf-pills')
+      radiobuttons rbDuration (Label: 'For', Attribute: Duration, Class: 'lf-segmented lf-pills lf-durations',
         Visible: $currentObject/Level = LogFiles.LogLevel.Trace or $currentObject/Level = LogFiles.LogLevel.Debug)
       dynamictext hLevel (Content: 'Debug and Trace switch back automatically after this time, so they are never left on by accident.', Class: 'lf-hint')
       container ctnFoot (Class: 'lf-foot') {
@@ -95,7 +95,7 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
     container ctnPage (Class: 'lf-page') {
       dataview dvOverview (DataSource: MICROFLOW LogFiles.DS_Overview) {
         container ctnHead (Class: 'lf-head') {
-          container ctnTitle {
+          container ctnTitle (Class: 'lf-head-text') {
             dynamictext txtTitle (Content: 'Logs', RenderMode: H1, Class: 'lf-title')
             dynamictext txtSub (Content: 'Application log of all instances, searchable and downloadable per day for {1} days.', ContentParams: ({1} = RetentionDays), Class: 'lf-sub')
           }
@@ -107,21 +107,30 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
           }
         }
         container ctnStats (Class: 'lf-stats') {
-          container ctnS1 (Class: 'lf-stat') {
+          container ctnS1 (Class: 'lf-stat lf-stat--lines') {
             dynamictext lS1 (Content: 'Lines today', Class: 'lf-stat-label')
             dynamictext vS1 (Content: '{1}', ContentParams: ({1} = toString($currentObject/LinesToday)), Class: 'lf-stat-value')
+            dynamictext nS1 (Content: 'captured since 00:00 UTC', Class: 'lf-stat-note')
           }
-          container ctnS2 (Class: 'lf-stat') {
+          container ctnS2 (Class: 'lf-stat lf-stat--errors', DynamicClasses: if $currentObject/ErrorsToday > 0 then 'lf-stat--alert' else '') {
             dynamictext lS2 (Content: 'Errors today', Class: 'lf-stat-label')
-            dynamictext vS2 (Content: '{1}', ContentParams: ({1} = toString($currentObject/ErrorsToday)), Class: 'lf-stat-value lf-stat-value--bad')
+            dynamictext vS2 (Content: '{1}', ContentParams: ({1} = toString($currentObject/ErrorsToday)), Class: 'lf-stat-value')
+            dynamictext nS2 (Content: 'Error and Critical', Class: 'lf-stat-note')
           }
-          container ctnS3 (Class: 'lf-stat') {
-            dynamictext lS3 (Content: 'Stored', Class: 'lf-stat-label')
-            dynamictext vS3 (Content: '{1} lines', ContentParams: ({1} = toString($currentObject/StoredLines)), Class: 'lf-stat-value')
+          container ctnS5 (Class: 'lf-stat lf-stat--warnings', DynamicClasses: if $currentObject/WarningsToday > 0 then 'lf-stat--alert' else '') {
+            dynamictext lS5 (Content: 'Warnings today', Class: 'lf-stat-label')
+            dynamictext vS5 (Content: '{1}', ContentParams: ({1} = toString($currentObject/WarningsToday)), Class: 'lf-stat-value')
+            dynamictext nS5 (Content: 'Warning level', Class: 'lf-stat-note')
           }
-          container ctnS4 (Class: 'lf-stat') {
-            dynamictext lS4 (Content: 'Lost today (queue full)', Class: 'lf-stat-label')
+          container ctnS3 (Class: 'lf-stat lf-stat--stored') {
+            dynamictext lS3 (Content: 'Stored lines', Class: 'lf-stat-label')
+            dynamictext vS3 (Content: '{1}', ContentParams: ({1} = toString($currentObject/StoredLines)), Class: 'lf-stat-value')
+            dynamictext nS3 (Content: 'kept for {1} days', ContentParams: ({1} = RetentionDays), Class: 'lf-stat-note')
+          }
+          container ctnS4 (Class: 'lf-stat lf-stat--lost', DynamicClasses: if $currentObject/DroppedToday > 0 then 'lf-stat--alert' else '') {
+            dynamictext lS4 (Content: 'Lost today', Class: 'lf-stat-label')
             dynamictext vS4 (Content: '{1}', ContentParams: ({1} = toString($currentObject/DroppedToday)), Class: 'lf-stat-value')
+            dynamictext nS4 (Content: 'write queue full', Class: 'lf-stat-note')
           }
         }
       }
@@ -149,6 +158,7 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
               columnsHidable: false,
               columnsDraggable: false,
               columnsFilterable: true,
+              showEmptyPlaceholder: 'custom',
               rowClass: if $currentObject/Severity >= 4 then 'lf-row lf-row--error' else if $currentObject/Severity = 3 then 'lf-row lf-row--warning' else 'lf-row',
               onClick: SHOW PAGE LogFiles.LogLine_Detail(LogLine = $currentObject)
             ) {
@@ -181,6 +191,12 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
                 }
                 filter { textfilter tfMsg (Attribute: Message, placeholder: 'Search in message') }
               }
+              emptyplaceholder {
+                container ctnNoLines (Class: 'lf-empty') {
+                  dynamictext txtNoLines (Content: 'No log lines match', Class: 'lf-empty-title')
+                  dynamictext txtNoLinesHint (Content: 'Press Refresh, widen the time range or lower the level.', Class: 'lf-empty-text')
+                }
+              }
             }
           }
         }
@@ -205,10 +221,12 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
               content { dynamictext txtLines (Content: '{1}', ContentParams: ({1} = toString($currentObject/LineCount))) }
             }
             column colErrors (header: 'Errors', attribute: ErrorCount, showContentAs: customContent, alignment: right, sortable: false) {
-              content { dynamictext txtErrors (Content: '{1}', ContentParams: ({1} = toString($currentObject/ErrorCount))) }
+              content { dynamictext txtErrors (Content: '{1}', ContentParams: ({1} = toString($currentObject/ErrorCount)), Class: 'lf-count',
+                DynamicClasses: if $currentObject/ErrorCount > 0 then 'lf-count--error' else '') }
             }
             column colWarnings (header: 'Warnings', attribute: WarningCount, showContentAs: customContent, alignment: right, sortable: false) {
-              content { dynamictext txtWarnings (Content: '{1}', ContentParams: ({1} = toString($currentObject/WarningCount))) }
+              content { dynamictext txtWarnings (Content: '{1}', ContentParams: ({1} = toString($currentObject/WarningCount)), Class: 'lf-count',
+                DynamicClasses: if $currentObject/WarningCount > 0 then 'lf-count--warning' else '') }
             }
             column colSize (header: 'File', attribute: Size, showContentAs: customContent, alignment: right, sortable: false) {
               content {
@@ -234,7 +252,7 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
             row (Class: 'lf-equal') {
               column (DesktopWidth: 6, TabletWidth: 6, PhoneWidth: 12) {
                 dataview dvSettings (DataSource: MICROFLOW LogFiles.DS_Settings, FormOrientation: Vertical) {
-                  container ctnCapture (Class: 'lf-card') {
+                  container ctnCapture (Class: 'lf-card lf-card--capture') {
                     dynamictext hCapture (Content: 'Capture', RenderMode: H3, Class: 'lf-card-title')
                     checkbox cbCapture (Label: 'Capture logs', Attribute: CaptureEnabled)
                     combobox ddDefault (Label: 'Level for all other nodes', Attribute: DefaultLevel)
@@ -246,7 +264,7 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
               }
               column (DesktopWidth: 6, TabletWidth: 6, PhoneWidth: 12) {
                 dataview dvRetention (DataSource: MICROFLOW LogFiles.DS_Overview) {
-                  container ctnRetention (Class: 'lf-card') {
+                  container ctnRetention (Class: 'lf-card lf-card--retention') {
                     dynamictext hRetention (Content: 'Retention', RenderMode: H3, Class: 'lf-card-title')
                     container ctnDays (Class: 'lf-retention') {
                       dynamictext txtDays (Content: '{1}', ContentParams: ({1} = RetentionDays), Class: 'lf-retention-days')
@@ -268,7 +286,7 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
               }
             }
           }
-          container ctnLevels (Class: 'lf-card') {
+          container ctnLevels (Class: 'lf-card lf-card--levels') {
             dynamictext hLevels (Content: 'Log levels per node', RenderMode: H3, Class: 'lf-card-title')
             dynamictext hLevelsHint (Content: 'A node listed here is captured at its own level; every other node at the level above. Debug and Trace switch back at Until. This does not change what the platform log receives.', Class: 'lf-hint lf-intro')
             pluggablewidget 'com.mendix.widget.web.datagrid.Datagrid' gridLevels (
@@ -284,7 +302,12 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
               column colLvNode (header: 'Node', attribute: Node, showContentAs: customContent, sortable: false, width: manual, size: 2) {
                 content { dynamictext txtLvNode (Content: '{1}', ContentParams: ({1} = Node), Class: 'lf-mono') }
               }
-              column colLvLevel (header: 'Level', attribute: Level, sortable: false)
+              column colLvLevel (header: 'Level', attribute: Level, showContentAs: customContent, sortable: false) {
+                content {
+                  dynamictext txtLvLevel (Content: '{1}', ContentParams: ({1} = Level), Class: 'lf-badge',
+                    DynamicClasses: if $currentObject/Level = LogFiles.LogLevel.Error or $currentObject/Level = LogFiles.LogLevel.Critical then 'lf-badge--error' else if $currentObject/Level = LogFiles.LogLevel.Warning then 'lf-badge--warning' else if $currentObject/Level = LogFiles.LogLevel.Info then 'lf-badge--info' else 'lf-badge--debug')
+                }
+              }
               column colLvUntil (header: 'Until', attribute: Until, showContentAs: customContent, sortable: false) {
                 content {
                   dynamictext txtLvUntil (Content: '{1}', ContentParams: ({1} = formatDateTime($currentObject/Until, 'yyyy-MM-dd HH:mm')), Visible: $currentObject/Until != empty)
