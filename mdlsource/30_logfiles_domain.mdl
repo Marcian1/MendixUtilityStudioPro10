@@ -34,7 +34,11 @@ CREATE OR MODIFY ENUMERATION LogFiles.TimeRange (
 CREATE OR MODIFY ENUMERATION LogFiles.LevelDuration (
   H1 '1 hour',
   H2 '2 hours',
-  H4 '4 hours'
+  H4 '4 hours',
+  H8 '8 hours',
+  H12 '12 hours',
+  H16 '16 hours',
+  H24 '24 hours'
 );
 
 CREATE OR MODIFY ENUMERATION LogFiles.CaptureState (

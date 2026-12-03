@@ -43,6 +43,8 @@ public final class CaptureEngine {
     /** About 64 MB of text at most waits in memory. */
     private static final long QUEUE_CHARS = 32L * 1024 * 1024;
     static final int MAX_MESSAGE = 16_000;
+    /** Hard daily ceiling for ALL severities, as a multiple of MaxLinesPerDay (the soft limit only stops lines below Warning). */
+    private static final long HARD_FACTOR = 2;
     private static final long RELOAD_SECONDS = 30;
     private static final long SEEN_NODES_SECONDS = 60;
     private volatile int savedNodeCount = -1;
@@ -70,6 +72,7 @@ public final class CaptureEngine {
     private volatile Map<String, LogLevel> nodeLevels = Collections.emptyMap();
 
     private LogSubscriber subscriber;
+    private boolean registered;
     private ScheduledExecutorService control;
     private LineWriter writer;
 
@@ -80,38 +83,59 @@ public final class CaptureEngine {
         return INSTANCE;
     }
 
-    /** Starts capture on this instance. Safe to call again: a second call only re-reads the settings. */
+    /**
+     * Starts capture on this instance. Never throws: a failure here must not stop the app's startup, and the minute job
+     * calls it again. Each part (writer, subscriber, timers) is created once, so a half-finished start is continued by
+     * the next call and never doubles the writer or the subscriber.
+     */
     public synchronized void start() {
-        if (control != null) {
-            reloadNow();
-            return;
-        }
-        reload();
-        writer = new LineWriter(this);
-        writer.start();
-        // Registered at INFO so the runtime attaches it to every existing node (at NONE it attaches to none, and
-        // there is no API to list nodes); applyLevels then sets each node to the level wanted.
-        subscriber = new LogSubscriber(SUBSCRIBER, LogLevel.INFO) {
-            @Override
-            public void processMessage(LogMessage message) {
-                try {
-                    onLog(message);
-                } catch (Throwable t) {
-                    // never let the log path fail
-                }
+        try {
+            if (control != null) {
+                reloadNow();
+                return;
             }
-        };
-        Core.registerLogSubscriber(subscriber);
-        applyLevels();
-        control = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "LogFiles-control");
-            t.setDaemon(true);
-            return t;
-        });
-        control.scheduleWithFixedDelay(this::reloadSafely, RELOAD_SECONDS, RELOAD_SECONDS, TimeUnit.SECONDS);
-        control.scheduleWithFixedDelay(this::saveSeenNodesSafely, 20, SEEN_NODES_SECONDS, TimeUnit.SECONDS);
-        LOG.info("LogFiles capture started on " + instance + " (" + (enabled ? "on, default level " + defaultLevel : "off") + ", "
-                + knownNodes.size() + " log nodes).");
+            try {
+                reload();
+            } catch (Throwable t) {
+                LOG.warn("LogFiles could not read its settings at start, using the defaults until the next try: " + t);
+            }
+            if (writer == null) {
+                LineWriter w = new LineWriter(this);
+                w.start();
+                writer = w;
+            }
+            if (subscriber == null) {
+                // Registered at INFO so the runtime attaches it to every existing node (at NONE it attaches to none, and
+                // there is no API to list nodes); applyLevels then sets each node to the level wanted.
+                subscriber = new LogSubscriber(SUBSCRIBER, LogLevel.INFO) {
+                    @Override
+                    public void processMessage(LogMessage message) {
+                        try {
+                            onLog(message);
+                        } catch (Throwable t) {
+                            // never let the log path fail
+                        }
+                    }
+                };
+            }
+            if (!registered) {
+                Core.registerLogSubscriber(subscriber);
+                registered = true;
+            }
+            applyLevels();
+            ScheduledExecutorService c = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "LogFiles-control");
+                t.setDaemon(true);
+                return t;
+            });
+            c.scheduleWithFixedDelay(this::reloadSafely, RELOAD_SECONDS, RELOAD_SECONDS, TimeUnit.SECONDS);
+            c.scheduleWithFixedDelay(this::saveSeenNodesSafely, 20, SEEN_NODES_SECONDS, TimeUnit.SECONDS);
+            control = c; // last: only a complete start counts as started
+            LOG.info("LogFiles capture started on " + instance + " (" + (enabled ? "on, default level " + defaultLevel : "off") + ", "
+                    + knownNodes.size() + " log nodes).");
+        } catch (Throwable t) {
+            LOG.warn("LogFiles capture could not start completely, it is tried again within a minute: " + t);
+        }
     }
 
     /** Reads the settings again and applies them now, on this instance. Others follow within 30 seconds. */
@@ -162,19 +186,38 @@ public final class CaptureEngine {
             text = text.substring(0, MAX_MESSAGE) + " … (cut, " + text.length() + " characters)";
         }
         long max = maxPerDay;
-        if (max > 0 && severity < Levels.WARNING && dbToday + acceptedSinceReload.get() >= max) {
-            limited = true;
-            return;
+        if (max > 0) {
+            long soFar = dbToday + acceptedSinceReload.get();
+            if (severity < Levels.WARNING && soFar >= max) {
+                limited = true;
+                return;
+            }
+            // Warnings and errors pass the daily limit, but not without bound: an error loop must not fill the database
+            // (it is the app's own). From HARD_FACTOR times the limit on, everything is dropped and counted.
+            if (soFar >= max * HARD_FACTOR) {
+                limited = true;
+                countDropped(ts);
+                return;
+            }
         }
-        Line line = new Line(ts, severity, node, text, m.cause);
+        // The Throwable itself is never kept: it can reference a large object graph and a deep stack. A bounded text is.
+        String stack = m.cause == null ? null : Line.stackText(m.cause);
+        if (text.isEmpty() && m.cause != null) {
+            text = String.valueOf(m.cause);
+        }
+        Line line = new Line(ts, severity, node, text, stack);
         int w = line.weight();
         if (queuedChars.get() + w > QUEUE_CHARS || !queue.offer(line)) {
-            droppedTotal.incrementAndGet();
-            droppedPerDay.computeIfAbsent(Days.startOf(ts), k -> new AtomicLong()).incrementAndGet();
+            countDropped(ts);
             return;
         }
         queuedChars.addAndGet(w);
         acceptedSinceReload.incrementAndGet();
+    }
+
+    private void countDropped(long ts) {
+        droppedTotal.incrementAndGet();
+        droppedPerDay.computeIfAbsent(Days.startOf(ts), k -> new AtomicLong()).incrementAndGet();
     }
 
     private synchronized void rollDay(long ts) {

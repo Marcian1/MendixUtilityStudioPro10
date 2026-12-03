@@ -1,7 +1,5 @@
 package logfiles.implementation;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -25,7 +23,6 @@ final class LineWriter {
     /** After a full batch (a backlog), pause so the app's own requests get the CPU and the database first. */
     private static final long YIELD_MS = 100;
     private static final long STATS_EVERY_MS = 5000;
-    private static final int MAX_STACK = 32_000;
 
     private final CaptureEngine engine;
     /** day start -> {lines, errors, warnings} written and not yet added to the day's statistics row. */
@@ -130,7 +127,7 @@ final class LineWriter {
             Line l = batch.get(i);
             ids[i] = Core.instantiate(ctx, "LogFiles.LogLine").getId().toLong();
             msgs[i] = message(l);
-            stacks[i] = l.cause == null ? null : stack(l.cause);
+            stacks[i] = l.stack;
         }
         long t1 = System.currentTimeMillis();
         idMillis += t1 - t0;
@@ -182,8 +179,8 @@ final class LineWriter {
             o.setValue(ctx, "Level", Levels.name(l.severity));
             o.setValue(ctx, "Node", l.node.length() > 200 ? l.node.substring(0, 200) : l.node);
             o.setValue(ctx, "Message", message(l));
-            if (l.cause != null) {
-                o.setValue(ctx, "Stack", stack(l.cause));
+            if (l.stack != null) {
+                o.setValue(ctx, "Stack", l.stack);
             }
             o.setValue(ctx, "Instance", engine.instance);
             rows.add(o);
@@ -202,7 +199,7 @@ final class LineWriter {
     }
 
     private static String message(Line l) {
-        return l.message.isEmpty() && l.cause != null ? String.valueOf(l.cause) : l.message;
+        return l.message;
     }
 
     /** Adds what was written (and dropped) since the last time to this instance's row per day. */
@@ -240,13 +237,6 @@ final class LineWriter {
                 warn("LogFiles could not update the day statistics: " + e);
             }
         }
-    }
-
-    private static String stack(Throwable t) {
-        StringWriter sw = new StringWriter();
-        t.printStackTrace(new PrintWriter(sw));
-        String s = sw.toString();
-        return s.length() > MAX_STACK ? s.substring(0, MAX_STACK) + "\n… (cut)" : s;
     }
 
     /** At most one warning a minute, and on our own node, which is never captured. */

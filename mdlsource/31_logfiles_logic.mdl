@@ -186,9 +186,14 @@ BEGIN
   CHANGE $NodeLevel (
     Node = trim($NodeLevel/Node),
     "Until" = if $NodeLevel/Level != LogFiles.LogLevel.Trace and $NodeLevel/Level != LogFiles.LogLevel.Debug then empty
-      else if $NodeLevel/Duration = LogFiles.LevelDuration.H4 then addHours([%CurrentDateTime%], 4)
-      else if $NodeLevel/Duration = LogFiles.LevelDuration.H1 then addHours([%CurrentDateTime%], 1)
-      else addHours([%CurrentDateTime%], 2)
+      else addHours([%CurrentDateTime%],
+        if $NodeLevel/Duration = LogFiles.LevelDuration.H1 then 1
+        else if $NodeLevel/Duration = LogFiles.LevelDuration.H4 then 4
+        else if $NodeLevel/Duration = LogFiles.LevelDuration.H8 then 8
+        else if $NodeLevel/Duration = LogFiles.LevelDuration.H12 then 12
+        else if $NodeLevel/Duration = LogFiles.LevelDuration.H16 then 16
+        else if $NodeLevel/Duration = LogFiles.LevelDuration.H24 then 24
+        else 2)
   );
   COMMIT $NodeLevel WITH EVENTS REFRESH;
   $Applied = CALL JAVA ACTION LogFiles.JA_Reload();
@@ -222,6 +227,14 @@ BEGIN
   SHOW MESSAGE 'Cleanup done: {1} log lines deleted.' TYPE Information WITH ({1} = toString($Deleted));
 END;
 
+DROP NANOFLOW IF EXISTS LogFiles.ACT_LogLines_Export;
+/** Export to Excel: the rows of the search grid, with its time window, level, column filters and sorting. */
+CREATE NANOFLOW LogFiles.ACT_LogLines_Export ()
+BEGIN
+  DECLARE $FileName String = 'logs-' + formatDateTime([%CurrentDateTime%], 'yyyyMMdd-HHmm');
+  $Exported = CALL JAVASCRIPT ACTION DataWidgets.Export_To_Excel(datagridName = 'gridLines', fileName = $FileName, sheetName = 'Log', includeColumnHeaders = true, chunkSize = 1000);
+END;
+
 GRANT EXECUTE ON MICROFLOW LogFiles.DS_Settings TO LogFiles.Admin;
 GRANT EXECUTE ON MICROFLOW LogFiles.DS_Overview TO LogFiles.Admin;
 GRANT EXECUTE ON MICROFLOW LogFiles.DS_SearchFilter TO LogFiles.Admin;
@@ -233,3 +246,4 @@ GRANT EXECUTE ON MICROFLOW LogFiles.ACT_NodeLevel_Delete TO LogFiles.Admin;
 GRANT EXECUTE ON MICROFLOW LogFiles.ACT_LogDay_Download TO LogFiles.Admin;
 GRANT EXECUTE ON MICROFLOW LogFiles.ACT_LogDay_Build TO LogFiles.Admin;
 GRANT EXECUTE ON MICROFLOW LogFiles.ACT_Cleanup_RunNow TO LogFiles.Admin;
+GRANT EXECUTE ON NANOFLOW LogFiles.ACT_LogLines_Export TO LogFiles.Admin;

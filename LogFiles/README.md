@@ -60,18 +60,22 @@ SE_Cleanup (01:00 UTC): deletes lines, day files and day totals older than Reten
 ## Pages
 - **Search**:
   - time window (15 min to 14 days, or custom) and "level and above";
-  - Message and Node filters (contains);
+  - every column sorts and filters: Time by day, Level exact value, Node and Message contains (Level sorts by name);
+  - **Export to Excel**: all rows matching the window, level and column filters, in the chosen order (not only the
+    loaded ones), built in the browser by `DataWidgets.Export_To_Excel`. Narrow the window for very large sets:
+    Excel holds about 1 million rows;
   - newest first, Load more (no total count: that is the slow query on millions of rows);
   - row click shows the full line and stack trace.
 - **Day files**:
   - one row per UTC day with lines, errors, warnings and file size;
   - Download, plus Build file for today.
 - **Settings**:
+  - per-node Debug/Trace for 1, 2, 4, 8, 12, 16 or 24 hours;
   - capture on/off;
   - level for all nodes;
   - maximum lines per day (above it only Warning and higher);
   - retention with Clean up now;
-  - per-node levels: any node name, also one that has not logged yet. Debug/Trace end after 1, 2 or 4 hours.
+  - per-node levels: any node name, also one that has not logged yet. Debug/Trace end after 1 to 24 hours.
 
 ## Known limits
 - Not tested with two instances at once locally (the design keeps per-instance counters in separate rows).

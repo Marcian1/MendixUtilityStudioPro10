@@ -138,6 +138,7 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
               radiobuttons rbLevel (Label: 'Level and above', Attribute: MinLevel, Class: 'lf-segmented',
                 OnChange: CALL NANOFLOW LogFiles.NAN_SearchFilter_Apply(Filter = $currentObject))
               actionbutton btnRefresh (Caption: 'Refresh', Action: CALL NANOFLOW LogFiles.NAN_SearchFilter_Apply(Filter = $currentObject), Class: 'lf-refresh')
+              actionbutton btnExport (Caption: 'Export to Excel', Action: CALL NANOFLOW LogFiles.ACT_LogLines_Export, Class: 'lf-refresh')
             }
             pluggablewidget 'com.mendix.widget.web.datagrid.Datagrid' gridLines (
               Class: 'lf-grid lf-grid--lines',
@@ -151,24 +152,30 @@ CREATE OR MODIFY PAGE LogFiles.Logs (
               rowClass: if $currentObject/Severity >= 4 then 'lf-row lf-row--error' else if $currentObject/Severity = 3 then 'lf-row lf-row--warning' else 'lf-row',
               onClick: SHOW PAGE LogFiles.LogLine_Detail(LogLine = $currentObject)
             ) {
-              column colTime (header: 'Time', attribute: Timestamp, showContentAs: customContent, sortable: false, width: autoFit) {
+              column colTime (header: 'Time', attribute: Timestamp, showContentAs: customContent, sortable: true, width: manual, size: 3,
+                exportValue: '{1}', exportValueParams: ({1} = formatDateTime($currentObject/Timestamp, 'yyyy-MM-dd HH:mm:ss.SSS'))) {
                 content {
                   dynamictext txtTime (Content: '{1}', ContentParams: ({1} = formatDateTime($currentObject/Timestamp, 'MM-dd HH:mm:ss.SSS')), Class: 'lf-time')
                 }
+                filter { datefilter dfTime (placeholder: 'Day') }
               }
-              column colLevel (header: 'Level', attribute: Level, showContentAs: customContent, sortable: false, width: autoFit) {
+              column colLevel (header: 'Level', attribute: Level, showContentAs: customContent, sortable: true, width: manual, size: 2,
+                exportValue: '{1}', exportValueParams: ({1} = Level)) {
                 content {
                   dynamictext txtLevel (Content: '{1}', ContentParams: ({1} = Level), Class: 'lf-level',
                     DynamicClasses: if $currentObject/Severity >= 4 then 'lf-level--error' else if $currentObject/Severity = 3 then 'lf-level--warning' else if $currentObject/Severity = 2 then 'lf-level--info' else 'lf-level--debug')
                 }
+                filter { dropdownfilter ddfLevel }
               }
-              column colNode (header: 'Node', attribute: Node, showContentAs: customContent, sortable: false, width: manual, size: 1) {
+              column colNode (header: 'Node', attribute: Node, showContentAs: customContent, sortable: true, width: manual, size: 3,
+                exportValue: '{1}', exportValueParams: ({1} = Node)) {
                 content {
                   dynamictext txtNode (Content: '{1}', ContentParams: ({1} = Node), Class: 'lf-node')
                 }
                 filter { textfilter tfNode (Attribute: Node, placeholder: 'Node') }
               }
-              column colMsg (header: 'Message', attribute: Message, showContentAs: customContent, sortable: false, width: manual, size: 4) {
+              column colMsg (header: 'Message', attribute: Message, showContentAs: customContent, sortable: true, width: manual, size: 10,
+                exportValue: '{1}', exportValueParams: ({1} = Message)) {
                 content {
                   dynamictext txtMsg (Content: '{1}', ContentParams: ({1} = Message), Class: 'lf-msg')
                 }
